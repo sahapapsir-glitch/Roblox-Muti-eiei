@@ -1,0 +1,13 @@
+# Build / IDE / temporary artifacts
+bin/
+obj/
+.vs/
+.vscode/
+.gemini/
+*.bak
+*.tmp
+*.log
+*.pdb
+*.user
+Thumbs.db
+Desktop.ini

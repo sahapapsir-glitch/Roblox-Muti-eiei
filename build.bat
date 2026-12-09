@@ -1,0 +1,25 @@
+@echo off
+setlocal
+rem Build RobloxMulti.exe with the .NET Framework 4.x compiler (no SDK needed)
+cd /d "%~dp0"
+
+set "CSC=%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+if not exist "%CSC%" set "CSC=%WINDIR%\Microsoft.NET\Framework\v4.0.30319\csc.exe"
+if not exist "%CSC%" (
+    echo [ERROR] csc.exe not found. Need .NET Framework 4.x
+    exit /b 1
+)
+
+if not exist dist mkdir dist
+
+"%CSC%" /nologo /target:winexe /optimize+ /codepage:65001 /platform:anycpu ^
+  /out:dist\RobloxMulti.exe ^
+  /reference:System.dll /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Xml.dll ^
+  src\RobloxMulti.cs src\AntiAfk.cs src\ResourceSaver.cs
+if errorlevel 1 (
+    echo [ERROR] Build failed
+    exit /b 1
+)
+
+echo [OK] Built dist\RobloxMulti.exe
+exit /b 0
