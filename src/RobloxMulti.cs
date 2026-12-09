@@ -1,15 +1,16 @@
-﻿// RobloxMulti - เปิด Roblox หลายหน้าต่าง + ล็อกอิน/เปิดเกมหลายจอ (VIP/ปกติ) + Auto-Rejoin + Anti-AFK + ปรับ RAM
-// C# 5 compatible (builds with .NET Framework csc.exe v4.0.30319)
+﻿// RobloxMulti - Windows 11 Dark Dashboard (Multi-Instance, Quick Sign-In/Edge Login, VIP/Normal Launcher, Auto-Rejoin, Anti-AFK, RAM & PC Resource Saver)
+// C# 5 compatible (builds with .NET Framework csc.exe v4.0.30319). Zero NuGet, zero CS1690 public primitive fields.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.IO;
 using System.Threading;
 using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("RobloxMulti")]
 [assembly: System.Reflection.AssemblyProduct("RobloxMulti")]
-[assembly: System.Reflection.AssemblyVersion("1.3.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.4.0.0")]
 
 namespace RobloxMulti
 {
@@ -72,80 +73,114 @@ namespace RobloxMulti
         ResourceSaverEngine resourceSaver;
         RobloxLauncherEngine launcher;
 
-        Label lblStatus;
+        // Top Header & Status Strip
+        DoubleBufferedPanel pnlHeader;
+        PictureBox picAppIcon;
+        Label lblTitle;
+        Label lblSub;
+        PillBadge pillStatus;
+        PillBadge pillScreens;
+        PillBadge pillRam;
+        DarkButton btnKill;
+        DarkButton btnHide;
+        DarkButton btnExit;
+
+        DoubleBufferedPanel pnlSidebar;
+        SidebarButton navLaunch;
+        SidebarButton navAfk;
+        SidebarButton navRam;
+        SidebarButton navResource;
+        Label lblSidebarHint;
+
+        DarkCard cardInstanceStatus;
         Label lblDetail;
-        Label lblCount;
-        Button btnKill;
-        Button btnRetry;
+        DarkButton btnRetry;
 
-        TabControl tabs;
-        TabPage tabLaunch;
-        TabPage tabAfk;
-        TabPage tabRam;
-        TabPage tabResource;
+        DoubleBufferedPanel pnlPages;
+        DoubleBufferedPanel pageLaunch;
+        DoubleBufferedPanel pageAfk;
+        DoubleBufferedPanel pageRam;
+        DoubleBufferedPanel pageResource;
 
-        // Tab 1: Accounts & Multi-Launcher
-        Button btnLoginEdge;
-        Button btnImportCookie;
-        Button btnRemoveAccount;
-        Button btnRefreshAccounts;
-        CheckedListBox lstAccounts;
+        // Page 1: Accounts & Launcher
+        DarkCard cardAccounts;
+        Label lblAccountsTitle;
+        DarkButton btnSelectAll;
+        DarkButton btnDeselectAll;
+        DarkButton btnQuickSignIn;
+        DarkButton btnLoginEdge;
+        DarkButton btnImportCookie;
+        DarkButton btnRefreshAccounts;
+        DarkButton btnRemoveAccount;
+        DarkAccountListBox lstAccounts;
+
+        DarkCard cardLaunch;
         RadioButton rbNormal;
         RadioButton rbVip;
         CheckBox chkAutoRejoin;
         Label lblServerInput;
-        TextBox txtServerInput;
+        DarkTextBox txtServerInput;
         Label lblJobId;
-        TextBox txtJobId;
+        DarkTextBox txtJobId;
         Label lblStagger;
-        ComboBox cmbStagger;
+        DarkComboBox cmbStagger;
         Label lblLaunchStatus;
-        Button btnLaunchSelected;
-        Button btnStopQueue;
+        DarkButton btnLaunchSelected;
+        DarkButton btnStopQueue;
 
-        // Tab 2: Anti-AFK
+        // Page 2: Anti-AFK
+        DarkCard cardAfkSettings;
+        Label lblAfkTitle;
         CheckBox chkAfkEnabled;
         Label lblInterval;
-        ComboBox cmbInterval;
+        DarkComboBox cmbInterval;
         CheckBox chkIncludeMin;
         CheckBox chkKeepAwake;
+        DarkCard cardAfkStatus;
+        Label lblAfkStatusTitle;
         Label lblAfkStatus;
-        Button btnNudgeNow;
+        DarkButton btnNudgeNow;
 
-        // Tab 3: RAM Control
+        // Page 3: RAM Control
+        DarkCard cardRamSettings;
+        Label lblRamTitle;
         Label lblRamMode;
-        ComboBox cmbRamMode;
+        DarkComboBox cmbRamMode;
         CheckBox chkSkipFgRam;
+        DarkCard cardRamStatus;
+        Label lblRamStatusTitle;
         Label lblRamStatus;
         Label lblRamNote;
-        Button btnTrimRamNow;
+        DarkButton btnTrimRamNow;
 
-        // Tab 4: PC Resource Saver
+        // Page 4: PC Resource Saver
+        DarkCard cardResSettings;
         CheckBox chkResourceEnabled;
         Label lblCpuPriority;
-        ComboBox cmbCpuPriority;
+        DarkComboBox cmbCpuPriority;
         CheckBox chkEcoQoS;
         Label lblAffinity;
-        ComboBox cmbAffinity;
+        DarkComboBox cmbAffinity;
         Label lblAutoMin;
-        ComboBox cmbAutoMin;
+        DarkComboBox cmbAutoMin;
         CheckBox chkBoostFg;
+        DarkCard cardResStatus;
+        Label lblResStatusTitle;
         Label lblResourceStatus;
-        Button btnEconomyXml;
+        DarkButton btnEconomyXml;
 
-        Button btnHide;
-        Button btnExit;
+        ToolTip tip;
         NotifyIcon tray;
         ToolStripMenuItem trayAfkToggle;
         ToolStripMenuItem trayNudgeNow;
         ToolStripMenuItem trayResourceToggle;
         ToolStripMenuItem trayTrimRamNow;
         System.Windows.Forms.Timer timer;
+
         bool reallyExit;
         bool balloonShown;
         bool syncingAfkToggle;
         bool syncingResourceToggle;
-        bool loadingAccountsList;
         int uiTickCount;
         int cachedRobloxCount;
         int cachedVisibleWindows;
@@ -153,89 +188,762 @@ namespace RobloxMulti
 
         public MainForm()
         {
-            Text = "RobloxMulti - หลายหน้าต่าง + เปิดหลายบัญชี + Anti-AFK + ปรับ RAM";
+            Text = "RobloxMulti v1.4 — หลายหน้าต่าง • Quick Sign-In • Anti-AFK • ปรับ RAM";
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(540, 560);
-            Font = new Font("Leelawadee UI", 10f);
+            ClientSize = new Size(760, 560);
+            BackColor = DarkTheme.Bg;
+            ForeColor = DarkTheme.Text;
+            Font = new Font("Leelawadee UI", 9.5f);
             AutoScaleMode = AutoScaleMode.Font;
+            DoubleBuffered = true;
+
             appIcon = CreateAppIcon();
             Icon = appIcon;
+
+            tip = CreateDarkToolTip();
 
             antiAfk = new AntiAfkEngine();
             resourceSaver = new ResourceSaverEngine(antiAfk);
             launcher = new RobloxLauncherEngine();
 
-            lblStatus = new Label();
-            lblStatus.Location = new Point(16, 10);
-            lblStatus.Size = new Size(508, 28);
-            lblStatus.Font = new Font("Leelawadee UI", 13f, FontStyle.Bold);
-            Controls.Add(lblStatus);
+            BuildHeader();
+            BuildSidebar();
+            BuildStatusStrip();
+            BuildPages();
+            BuildTray();
+
+            SelectPage(0);
+            LoadSavedAccounts();
+
+            timer = new System.Windows.Forms.Timer();
+            timer.Interval = 1000;
+            timer.Tick += delegate { OnTick(); };
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            DarkTheme.ApplyDarkTitleBar(this);
+        }
+
+        void BuildHeader()
+        {
+            pnlHeader = new DoubleBufferedPanel();
+            pnlHeader.Location = new Point(0, 0);
+            pnlHeader.Size = new Size(760, 60);
+            pnlHeader.BackColor = DarkTheme.HeaderBg;
+            pnlHeader.Paint += delegate(object s, PaintEventArgs pe)
+            {
+                using (Pen p = new Pen(DarkTheme.CardBorder, 1f))
+                    pe.Graphics.DrawLine(p, 0, pnlHeader.Height - 1, pnlHeader.Width, pnlHeader.Height - 1);
+            };
+            Controls.Add(pnlHeader);
+
+            picAppIcon = new PictureBox();
+            picAppIcon.Location = new Point(16, 14);
+            picAppIcon.Size = new Size(32, 32);
+            picAppIcon.SizeMode = PictureBoxSizeMode.StretchImage;
+            picAppIcon.Image = CreateHeaderBitmap();
+            pnlHeader.Controls.Add(picAppIcon);
+
+            lblTitle = new Label();
+            lblTitle.Text = "RobloxMulti";
+            lblTitle.Location = new Point(56, 10);
+            lblTitle.Size = new Size(124, 24);
+            lblTitle.Font = new Font("Leelawadee UI", 12.5f, FontStyle.Bold);
+            lblTitle.ForeColor = DarkTheme.Text;
+            pnlHeader.Controls.Add(lblTitle);
+
+            lblSub = new Label();
+            lblSub.Text = "v1.4 • Win11 Dashboard";
+            lblSub.Location = new Point(56, 34);
+            lblSub.Size = new Size(130, 18);
+            lblSub.Font = new Font("Leelawadee UI", 8.2f);
+            lblSub.ForeColor = DarkTheme.Muted;
+            pnlHeader.Controls.Add(lblSub);
+
+            pillStatus = new PillBadge();
+            pillStatus.Location = new Point(192, 17);
+            pillStatus.Size = new Size(116, 26);
+            pillStatus.Font = new Font("Leelawadee UI", 9f, FontStyle.Bold);
+            pillStatus.Text = "กำลังตรวจสอบ";
+            pnlHeader.Controls.Add(pillStatus);
+
+            pillScreens = new PillBadge();
+            pillScreens.Location = new Point(314, 17);
+            pillScreens.Size = new Size(94, 26);
+            pillScreens.DotColor = DarkTheme.Accent;
+            pillScreens.PillBg = DarkTheme.SoftNeutralBg;
+            pillScreens.Font = new Font("Leelawadee UI", 9f);
+            pillScreens.Text = "0 หน้าต่าง";
+            pnlHeader.Controls.Add(pillScreens);
+
+            pillRam = new PillBadge();
+            pillRam.Location = new Point(414, 17);
+            pillRam.Size = new Size(104, 26);
+            pillRam.DotColor = DarkTheme.Warning;
+            pillRam.PillBg = DarkTheme.SoftNeutralBg;
+            pillRam.Font = new Font("Leelawadee UI", 9f);
+            pillRam.Text = "RAM 0 MB";
+            pnlHeader.Controls.Add(pillRam);
+
+            btnKill = new DarkButton();
+            btnKill.Kind = DarkButtonKind.Danger;
+            btnKill.Text = "ปิด Roblox ทั้งหมด";
+            btnKill.Location = new Point(526, 14);
+            btnKill.Size = new Size(114, 32);
+            btnKill.Font = new Font("Leelawadee UI", 8.8f, FontStyle.Bold);
+            btnKill.Click += delegate { KillAllRoblox(true); };
+            tip.SetToolTip(btnKill, "ปิดโปรเซส RobloxPlayerBeta.exe ทั้งหมดทันที");
+            pnlHeader.Controls.Add(btnKill);
+
+            btnHide = new DarkButton();
+            btnHide.Kind = DarkButtonKind.Ghost;
+            btnHide.Text = "ซ่อน";
+            btnHide.Location = new Point(646, 14);
+            btnHide.Size = new Size(52, 32);
+            btnHide.Click += delegate { HideToTray(); };
+            tip.SetToolTip(btnHide, "ซ่อนหน้าต่างไปที่ถาดระบบ (System Tray)");
+            pnlHeader.Controls.Add(btnHide);
+
+            btnExit = new DarkButton();
+            btnExit.Kind = DarkButtonKind.Ghost;
+            btnExit.Text = "ออก";
+            btnExit.Location = new Point(704, 14);
+            btnExit.Size = new Size(44, 32);
+            btnExit.Click += delegate { ExitApp(); };
+            tip.SetToolTip(btnExit, "ปิดโปรแกรมและคืนค่า Windows/Mutex ทั้งหมด");
+            pnlHeader.Controls.Add(btnExit);
+        }
+
+        void BuildSidebar()
+        {
+            pnlSidebar = new DoubleBufferedPanel();
+            pnlSidebar.Location = new Point(0, 60);
+            pnlSidebar.Size = new Size(176, 500);
+            pnlSidebar.BackColor = DarkTheme.SidebarBg;
+            pnlSidebar.Paint += delegate(object s, PaintEventArgs pe)
+            {
+                using (Pen p = new Pen(DarkTheme.CardBorder, 1f))
+                    pe.Graphics.DrawLine(p, pnlSidebar.Width - 1, 0, pnlSidebar.Width - 1, pnlSidebar.Height);
+            };
+            Controls.Add(pnlSidebar);
+
+            navLaunch = MakeNavButton("เปิดเกม / บัญชี", "▶", 16, 0);
+            navAfk = MakeNavButton("กันหลุด AFK", "◎", 64, 1);
+            navRam = MakeNavButton("ปรับแรม (RAM)", "▤", 112, 2);
+            navResource = MakeNavButton("ประหยัด PC", "⚡", 160, 3);
+
+            lblSidebarHint = new Label();
+            lblSidebarHint.Location = new Point(14, 412);
+            lblSidebarHint.Size = new Size(148, 74);
+            lblSidebarHint.Font = new Font("Leelawadee UI", 8.2f);
+            lblSidebarHint.ForeColor = DarkTheme.Muted;
+            lblSidebarHint.Text = "ภายนอก 100% ปลอดภัย\n• ไม่ inject / ไม่แก้ไฟล์เกม\n• DPAPI เข้ารหัสในเครื่อง\n• กด X เพื่อซ่อนถาดระบบ";
+            pnlSidebar.Controls.Add(lblSidebarHint);
+        }
+
+        SidebarButton MakeNavButton(string text, string glyph, int y, int pageIndex)
+        {
+            SidebarButton b = new SidebarButton();
+            b.Text = text;
+            b.GlyphText = glyph;
+            b.Location = new Point(0, y);
+            b.Size = new Size(175, 42);
+            b.Font = new Font("Leelawadee UI", 9.8f, FontStyle.Bold);
+            b.Click += delegate { SelectPage(pageIndex); };
+            pnlSidebar.Controls.Add(b);
+            return b;
+        }
+
+        void BuildStatusStrip()
+        {
+            cardInstanceStatus = new DarkCard();
+            cardInstanceStatus.Location = new Point(190, 70);
+            cardInstanceStatus.Size = new Size(554, 56);
+            Controls.Add(cardInstanceStatus);
 
             lblDetail = new Label();
-            lblDetail.Location = new Point(16, 40);
-            lblDetail.Size = new Size(508, 48);
-            Controls.Add(lblDetail);
+            lblDetail.Location = new Point(14, 8);
+            lblDetail.Size = new Size(428, 40);
+            lblDetail.ForeColor = DarkTheme.Muted;
+            lblDetail.Font = new Font("Leelawadee UI", 9f);
+            lblDetail.Text = "กำลังตรวจสอบสิทธิ์ Multi-Instance...";
+            cardInstanceStatus.Controls.Add(lblDetail);
 
-            lblCount = new Label();
-            lblCount.Location = new Point(16, 92);
-            lblCount.Size = new Size(508, 24);
-            lblCount.Font = new Font("Leelawadee UI", 11f);
-            Controls.Add(lblCount);
-
-            btnKill = new Button();
-            btnKill.Text = "ปิด Roblox ทั้งหมด";
-            btnKill.Location = new Point(16, 120);
-            btnKill.Size = new Size(248, 32);
-            btnKill.Click += delegate { KillAllRoblox(true); };
-            Controls.Add(btnKill);
-
-            btnRetry = new Button();
-            btnRetry.Text = "ลองเปิดใช้งานอีกครั้ง";
-            btnRetry.Location = new Point(276, 120);
-            btnRetry.Size = new Size(248, 32);
+            btnRetry = new DarkButton();
+            btnRetry.Kind = DarkButtonKind.Secondary;
+            btnRetry.Text = "ลองใหม่";
+            btnRetry.Location = new Point(448, 12);
+            btnRetry.Size = new Size(92, 32);
             btnRetry.Click += delegate { ActivateSingleton(true); UpdateUi(true); };
-            Controls.Add(btnRetry);
+            tip.SetToolTip(btnRetry, "ลองจับสิทธิ์ Multi-Instance อีกครั้งหลังจากปิด Roblox เดิมแล้ว");
+            cardInstanceStatus.Controls.Add(btnRetry);
+        }
 
-            tabs = new TabControl();
-            tabs.Location = new Point(16, 162);
-            tabs.Size = new Size(508, 340);
-            Controls.Add(tabs);
+        void BuildPages()
+        {
+            pnlPages = new DoubleBufferedPanel();
+            pnlPages.Location = new Point(190, 136);
+            pnlPages.Size = new Size(554, 412);
+            pnlPages.BackColor = DarkTheme.Bg;
+            Controls.Add(pnlPages);
 
-            tabLaunch = new TabPage("เปิดเกม / บัญชี");
-            tabLaunch.UseVisualStyleBackColor = true;
-            tabAfk = new TabPage("กันหลุด AFK");
-            tabAfk.UseVisualStyleBackColor = true;
-            tabRam = new TabPage("ปรับแรม (RAM)");
-            tabRam.UseVisualStyleBackColor = true;
-            tabResource = new TabPage("ประหยัดทรัพยากร");
-            tabResource.UseVisualStyleBackColor = true;
-            tabs.TabPages.Add(tabLaunch);
-            tabs.TabPages.Add(tabAfk);
-            tabs.TabPages.Add(tabRam);
-            tabs.TabPages.Add(tabResource);
+            pageLaunch = MakePagePanel();
+            pageAfk = MakePagePanel();
+            pageRam = MakePagePanel();
+            pageResource = MakePagePanel();
 
-            BuildLaunchTab();
-            BuildAfkTab();
-            BuildRamTab();
-            BuildResourceTab();
+            BuildLaunchPage();
+            BuildAfkPage();
+            BuildRamPage();
+            BuildResourcePage();
+        }
 
-            btnHide = new Button();
-            btnHide.Text = "ซ่อนไปที่ถาดระบบ";
-            btnHide.Location = new Point(16, 512);
-            btnHide.Size = new Size(248, 34);
-            btnHide.Click += delegate { HideToTray(); };
-            Controls.Add(btnHide);
+        DoubleBufferedPanel MakePagePanel()
+        {
+            DoubleBufferedPanel p = new DoubleBufferedPanel();
+            p.Location = new Point(0, 0);
+            p.Size = new Size(554, 412);
+            p.BackColor = DarkTheme.Bg;
+            p.Visible = false;
+            pnlPages.Controls.Add(p);
+            return p;
+        }
 
-            btnExit = new Button();
-            btnExit.Text = "ออก";
-            btnExit.Location = new Point(276, 512);
-            btnExit.Size = new Size(248, 34);
-            btnExit.Click += delegate { ExitApp(); };
-            Controls.Add(btnExit);
+        void SelectPage(int index)
+        {
+            navLaunch.Selected = index == 0;
+            navAfk.Selected = index == 1;
+            navRam.Selected = index == 2;
+            navResource.Selected = index == 3;
 
+            pageLaunch.Visible = index == 0;
+            pageAfk.Visible = index == 1;
+            pageRam.Visible = index == 2;
+            pageResource.Visible = index == 3;
+        }
+
+        void BuildLaunchPage()
+        {
+            cardAccounts = new DarkCard();
+            cardAccounts.Location = new Point(0, 0);
+            cardAccounts.Size = new Size(554, 214);
+            pageLaunch.Controls.Add(cardAccounts);
+
+            lblAccountsTitle = new Label();
+            lblAccountsTitle.Text = "บัญชี Roblox (เข้ารหัส DPAPI บนเครื่อง)";
+            lblAccountsTitle.Location = new Point(14, 11);
+            lblAccountsTitle.Size = new Size(270, 22);
+            lblAccountsTitle.Font = new Font("Leelawadee UI", 10f, FontStyle.Bold);
+            lblAccountsTitle.ForeColor = DarkTheme.Text;
+            cardAccounts.Controls.Add(lblAccountsTitle);
+
+            btnSelectAll = new DarkButton();
+            btnSelectAll.Kind = DarkButtonKind.Ghost;
+            btnSelectAll.Text = "เลือกทั้งหมด";
+            btnSelectAll.Font = new Font("Leelawadee UI", 8.5f);
+            btnSelectAll.Location = new Point(368, 9);
+            btnSelectAll.Size = new Size(88, 25);
+            btnSelectAll.Click += delegate { SetAllAccountsChecked(true); };
+            cardAccounts.Controls.Add(btnSelectAll);
+
+            btnDeselectAll = new DarkButton();
+            btnDeselectAll.Kind = DarkButtonKind.Ghost;
+            btnDeselectAll.Text = "ไม่เลือก";
+            btnDeselectAll.Font = new Font("Leelawadee UI", 8.5f);
+            btnDeselectAll.Location = new Point(462, 9);
+            btnDeselectAll.Size = new Size(78, 25);
+            btnDeselectAll.Click += delegate { SetAllAccountsChecked(false); };
+            cardAccounts.Controls.Add(btnDeselectAll);
+
+            btnQuickSignIn = new DarkButton();
+            btnQuickSignIn.Kind = DarkButtonKind.Primary;
+            btnQuickSignIn.Text = "Quick Sign-In (โค้ด 6 หลัก / QR)";
+            btnQuickSignIn.Location = new Point(14, 40);
+            btnQuickSignIn.Size = new Size(192, 30);
+            btnQuickSignIn.Font = new Font("Leelawadee UI", 9f, FontStyle.Bold);
+            btnQuickSignIn.Click += delegate { OnQuickSignInClick(); };
+            tip.SetToolTip(btnQuickSignIn, "ล็อกอินด้วยโค้ด 6 หลักหรือ QR Code จากแอป/เว็บ Roblox");
+            cardAccounts.Controls.Add(btnQuickSignIn);
+
+            btnLoginEdge = new DarkButton();
+            btnLoginEdge.Kind = DarkButtonKind.Secondary;
+            btnLoginEdge.Text = "ล็อกอินผ่าน Edge";
+            btnLoginEdge.Location = new Point(212, 40);
+            btnLoginEdge.Size = new Size(116, 30);
+            btnLoginEdge.Click += delegate { OnLoginEdgeClick(); };
+            tip.SetToolTip(btnLoginEdge, "เปิดหน้าต่าง Edge แยกโปรไฟล์ (รองรับรหัสผ่าน, CAPTCHA, 2FA, QR)");
+            cardAccounts.Controls.Add(btnLoginEdge);
+
+            btnImportCookie = new DarkButton();
+            btnImportCookie.Kind = DarkButtonKind.Secondary;
+            btnImportCookie.Text = "ใส่ Cookie";
+            btnImportCookie.Location = new Point(334, 40);
+            btnImportCookie.Size = new Size(88, 30);
+            btnImportCookie.Click += delegate { OnImportCookieClick(); };
+            cardAccounts.Controls.Add(btnImportCookie);
+
+            btnRefreshAccounts = new DarkButton();
+            btnRefreshAccounts.Kind = DarkButtonKind.Secondary;
+            btnRefreshAccounts.Text = "เช็ค";
+            btnRefreshAccounts.Location = new Point(428, 40);
+            btnRefreshAccounts.Size = new Size(58, 30);
+            btnRefreshAccounts.Click += delegate { OnValidateAllAccounts(); };
+            tip.SetToolTip(btnRefreshAccounts, "ตรวจสอบว่า Cookie ของทุกบัญชียังใช้งานได้อยู่หรือไม่");
+            cardAccounts.Controls.Add(btnRefreshAccounts);
+
+            btnRemoveAccount = new DarkButton();
+            btnRemoveAccount.Kind = DarkButtonKind.Danger;
+            btnRemoveAccount.Text = "ลบ";
+            btnRemoveAccount.Location = new Point(492, 40);
+            btnRemoveAccount.Size = new Size(48, 30);
+            btnRemoveAccount.Click += delegate { OnRemoveSelectedAccount(); };
+            cardAccounts.Controls.Add(btnRemoveAccount);
+
+            lstAccounts = new DarkAccountListBox();
+            lstAccounts.Location = new Point(14, 78);
+            lstAccounts.Size = new Size(526, 124);
+            lstAccounts.ItemCheckToggled += OnAccountRowToggled;
+            cardAccounts.Controls.Add(lstAccounts);
+
+            cardLaunch = new DarkCard();
+            cardLaunch.Location = new Point(0, 224);
+            cardLaunch.Size = new Size(554, 188);
+            pageLaunch.Controls.Add(cardLaunch);
+
+            rbNormal = new RadioButton();
+            rbNormal.Text = "เซิฟปกติ (Normal)";
+            rbNormal.Location = new Point(14, 12);
+            rbNormal.AutoSize = true;
+            rbNormal.BackColor = DarkTheme.CardBg;
+            rbNormal.ForeColor = DarkTheme.Text;
+            rbNormal.Checked = true;
+            rbNormal.CheckedChanged += delegate { UpdateServerModeLabels(); };
+            cardLaunch.Controls.Add(rbNormal);
+
+            rbVip = new RadioButton();
+            rbVip.Text = "เซิฟ VIP (Private Server)";
+            rbVip.Location = new Point(172, 12);
+            rbVip.AutoSize = true;
+            rbVip.BackColor = DarkTheme.CardBg;
+            rbVip.ForeColor = DarkTheme.Text;
+            rbVip.CheckedChanged += delegate { UpdateServerModeLabels(); };
+            cardLaunch.Controls.Add(rbVip);
+
+            chkAutoRejoin = new CheckBox();
+            chkAutoRejoin.Text = "เข้าใหม่เมื่อหลุด (Auto-Rejoin)";
+            chkAutoRejoin.Location = new Point(356, 12);
+            chkAutoRejoin.AutoSize = true;
+            chkAutoRejoin.BackColor = DarkTheme.CardBg;
+            chkAutoRejoin.ForeColor = DarkTheme.Text;
+            chkAutoRejoin.Checked = true;
+            chkAutoRejoin.CheckedChanged += delegate { launcher.AutoRejoin = chkAutoRejoin.Checked; };
+            cardLaunch.Controls.Add(chkAutoRejoin);
+
+            lblServerInput = new Label();
+            lblServerInput.Text = "Place ID / ลิงก์เกม:";
+            lblServerInput.Location = new Point(14, 44);
+            lblServerInput.Size = new Size(128, 22);
+            lblServerInput.ForeColor = DarkTheme.Muted;
+            cardLaunch.Controls.Add(lblServerInput);
+
+            txtServerInput = new DarkTextBox();
+            txtServerInput.Location = new Point(146, 40);
+            txtServerInput.Size = new Size(394, 28);
+            cardLaunch.Controls.Add(txtServerInput);
+
+            lblJobId = new Label();
+            lblJobId.Text = "Job ID (ไม่บังคับ):";
+            lblJobId.Location = new Point(14, 78);
+            lblJobId.Size = new Size(128, 22);
+            lblJobId.ForeColor = DarkTheme.Muted;
+            cardLaunch.Controls.Add(lblJobId);
+
+            txtJobId = new DarkTextBox();
+            txtJobId.Location = new Point(146, 74);
+            txtJobId.Size = new Size(216, 28);
+            cardLaunch.Controls.Add(txtJobId);
+
+            lblStagger = new Label();
+            lblStagger.Text = "หน่วง/จอ:";
+            lblStagger.Location = new Point(372, 78);
+            lblStagger.AutoSize = true;
+            lblStagger.ForeColor = DarkTheme.Muted;
+            cardLaunch.Controls.Add(lblStagger);
+
+            cmbStagger = new DarkComboBox();
+            cmbStagger.Location = new Point(444, 74);
+            cmbStagger.Size = new Size(96, 28);
+            foreach (int secs in StaggerChoices) cmbStagger.Items.Add(secs + " วิ");
+            cmbStagger.SelectedIndex = 1; // 7 วิ
+            cmbStagger.SelectedIndexChanged += delegate
+            {
+                int idx = cmbStagger.SelectedIndex;
+                if (idx >= 0 && idx < StaggerChoices.Length)
+                    launcher.StaggerSeconds = StaggerChoices[idx];
+            };
+            cardLaunch.Controls.Add(cmbStagger);
+
+            lblLaunchStatus = new Label();
+            lblLaunchStatus.Location = new Point(14, 108);
+            lblLaunchStatus.Size = new Size(526, 34);
+            lblLaunchStatus.ForeColor = DarkTheme.Muted;
+            lblLaunchStatus.Font = new Font("Leelawadee UI", 9f);
+            lblLaunchStatus.Text = "พร้อมเปิดเกม (กด \"Quick Sign-In\" หรือ \"ล็อกอินผ่าน Edge\" เพื่อเพิ่มบัญชี)";
+            cardLaunch.Controls.Add(lblLaunchStatus);
+
+            btnLaunchSelected = new DarkButton();
+            btnLaunchSelected.Kind = DarkButtonKind.Primary;
+            btnLaunchSelected.Text = "เปิดเกมบัญชีที่เลือก";
+            btnLaunchSelected.Location = new Point(14, 146);
+            btnLaunchSelected.Size = new Size(364, 34);
+            btnLaunchSelected.Font = new Font("Leelawadee UI", 9.8f, FontStyle.Bold);
+            btnLaunchSelected.Click += delegate { OnLaunchSelectedAccounts(); };
+            cardLaunch.Controls.Add(btnLaunchSelected);
+
+            btnStopQueue = new DarkButton();
+            btnStopQueue.Kind = DarkButtonKind.Secondary;
+            btnStopQueue.Text = "หยุดคิว / Rejoin";
+            btnStopQueue.Location = new Point(386, 146);
+            btnStopQueue.Size = new Size(154, 34);
+            btnStopQueue.Click += delegate { launcher.StopAllSessions(); UpdateLauncherUi(); };
+            cardLaunch.Controls.Add(btnStopQueue);
+        }
+
+        void BuildAfkPage()
+        {
+            cardAfkSettings = new DarkCard();
+            cardAfkSettings.Location = new Point(0, 0);
+            cardAfkSettings.Size = new Size(554, 168);
+            pageAfk.Controls.Add(cardAfkSettings);
+
+            lblAfkTitle = new Label();
+            lblAfkTitle.Text = "กันหลุด AFK 20 นาที (Error 278)";
+            lblAfkTitle.Location = new Point(14, 12);
+            lblAfkTitle.Size = new Size(320, 22);
+            lblAfkTitle.Font = new Font("Leelawadee UI", 10.5f, FontStyle.Bold);
+            lblAfkTitle.ForeColor = DarkTheme.Text;
+            cardAfkSettings.Controls.Add(lblAfkTitle);
+
+            chkAfkEnabled = new CheckBox();
+            chkAfkEnabled.Text = "เปิดกันหลุด AFK (ขยับกล้องอัตโนมัติ)";
+            chkAfkEnabled.Location = new Point(14, 46);
+            chkAfkEnabled.AutoSize = true;
+            chkAfkEnabled.BackColor = DarkTheme.CardBg;
+            chkAfkEnabled.ForeColor = DarkTheme.Text;
+            chkAfkEnabled.Checked = true;
+            chkAfkEnabled.CheckedChanged += delegate { SetAfkEnabled(chkAfkEnabled.Checked); };
+            cardAfkSettings.Controls.Add(chkAfkEnabled);
+
+            lblInterval = new Label();
+            lblInterval.Text = "ทุกๆ:";
+            lblInterval.Location = new Point(360, 48);
+            lblInterval.AutoSize = true;
+            lblInterval.ForeColor = DarkTheme.Muted;
+            cardAfkSettings.Controls.Add(lblInterval);
+
+            cmbInterval = new DarkComboBox();
+            cmbInterval.Location = new Point(406, 43);
+            cmbInterval.Size = new Size(134, 28);
+            foreach (int mins in IntervalChoices) cmbInterval.Items.Add(mins + " นาที");
+            cmbInterval.SelectedIndex = 1; // 14 นาที
+            cmbInterval.SelectedIndexChanged += delegate
+            {
+                int idx = cmbInterval.SelectedIndex;
+                if (idx >= 0 && idx < IntervalChoices.Length)
+                    antiAfk.IntervalMinutes = IntervalChoices[idx];
+            };
+            cardAfkSettings.Controls.Add(cmbInterval);
+
+            chkIncludeMin = new CheckBox();
+            chkIncludeMin.Text = "ขยับหน้าต่างที่ย่ออยู่ด้วย (ซ่อนโปร่งใสไม่ให้กะพริบ)";
+            chkIncludeMin.Location = new Point(14, 84);
+            chkIncludeMin.AutoSize = true;
+            chkIncludeMin.BackColor = DarkTheme.CardBg;
+            chkIncludeMin.ForeColor = DarkTheme.Text;
+            chkIncludeMin.Checked = true;
+            chkIncludeMin.CheckedChanged += delegate { antiAfk.IncludeMinimized = chkIncludeMin.Checked; };
+            cardAfkSettings.Controls.Add(chkIncludeMin);
+
+            chkKeepAwake = new CheckBox();
+            chkKeepAwake.Text = "ป้องกันคอมพิวเตอร์หลับ (Sleep) ระหว่างเปิดอยู่";
+            chkKeepAwake.Location = new Point(14, 118);
+            chkKeepAwake.AutoSize = true;
+            chkKeepAwake.BackColor = DarkTheme.CardBg;
+            chkKeepAwake.ForeColor = DarkTheme.Text;
+            chkKeepAwake.Checked = true;
+            chkKeepAwake.CheckedChanged += delegate { antiAfk.KeepAwake = chkKeepAwake.Checked; };
+            cardAfkSettings.Controls.Add(chkKeepAwake);
+
+            cardAfkStatus = new DarkCard();
+            cardAfkStatus.Location = new Point(0, 180);
+            cardAfkStatus.Size = new Size(554, 232);
+            pageAfk.Controls.Add(cardAfkStatus);
+
+            lblAfkStatusTitle = new Label();
+            lblAfkStatusTitle.Text = "สถานะการทำงานของ Anti-AFK";
+            lblAfkStatusTitle.Location = new Point(14, 14);
+            lblAfkStatusTitle.Size = new Size(300, 22);
+            lblAfkStatusTitle.Font = new Font("Leelawadee UI", 10.5f, FontStyle.Bold);
+            lblAfkStatusTitle.ForeColor = DarkTheme.Text;
+            cardAfkStatus.Controls.Add(lblAfkStatusTitle);
+
+            lblAfkStatus = new Label();
+            lblAfkStatus.Location = new Point(14, 44);
+            lblAfkStatus.Size = new Size(526, 124);
+            lblAfkStatus.ForeColor = DarkTheme.Muted;
+            lblAfkStatus.Text = "กำลังเริ่ม Anti-AFK...";
+            cardAfkStatus.Controls.Add(lblAfkStatus);
+
+            btnNudgeNow = new DarkButton();
+            btnNudgeNow.Kind = DarkButtonKind.Primary;
+            btnNudgeNow.Text = "ขยับ Roblox ตอนนี้";
+            btnNudgeNow.Location = new Point(14, 182);
+            btnNudgeNow.Size = new Size(526, 36);
+            btnNudgeNow.Font = new Font("Leelawadee UI", 9.8f, FontStyle.Bold);
+            btnNudgeNow.Click += delegate { TriggerNudgeNow(); };
+            cardAfkStatus.Controls.Add(btnNudgeNow);
+        }
+
+        void BuildRamPage()
+        {
+            cardRamSettings = new DarkCard();
+            cardRamSettings.Location = new Point(0, 0);
+            cardRamSettings.Size = new Size(554, 138);
+            pageRam.Controls.Add(cardRamSettings);
+
+            lblRamTitle = new Label();
+            lblRamTitle.Text = "ปรับ & จำกัด RAM ของ Roblox (Soft Working Set)";
+            lblRamTitle.Location = new Point(14, 12);
+            lblRamTitle.Size = new Size(420, 22);
+            lblRamTitle.Font = new Font("Leelawadee UI", 10.5f, FontStyle.Bold);
+            lblRamTitle.ForeColor = DarkTheme.Text;
+            cardRamSettings.Controls.Add(lblRamTitle);
+
+            lblRamMode = new Label();
+            lblRamMode.Text = "โหมดจัดการ RAM:";
+            lblRamMode.Location = new Point(14, 50);
+            lblRamMode.AutoSize = true;
+            lblRamMode.ForeColor = DarkTheme.Muted;
+            cardRamSettings.Controls.Add(lblRamMode);
+
+            cmbRamMode = new DarkComboBox();
+            cmbRamMode.Location = new Point(156, 46);
+            cmbRamMode.Size = new Size(384, 28);
+            cmbRamMode.Items.Add("ไม่จำกัด (ปกติ)");
+            cmbRamMode.Items.Add("Auto Trim (ลด RAM พื้นหลังทุก ~60 วิ)");
+            cmbRamMode.Items.Add("จำกัด ~512 MB / จอ");
+            cmbRamMode.Items.Add("จำกัด ~1 GB / จอ");
+            cmbRamMode.Items.Add("จำกัด ~1.5 GB / จอ");
+            cmbRamMode.Items.Add("จำกัด ~2 GB / จอ");
+            cmbRamMode.SelectedIndex = (int)RamMode.Cap1536MB;
+            cmbRamMode.SelectedIndexChanged += delegate
+            {
+                if (cmbRamMode.SelectedIndex >= 0)
+                    resourceSaver.RamMode = (RamMode)cmbRamMode.SelectedIndex;
+            };
+            cardRamSettings.Controls.Add(cmbRamMode);
+
+            chkSkipFgRam = new CheckBox();
+            chkSkipFgRam.Text = "ไม่ลดแรมหน้าต่างที่กำลังเล่นอยู่";
+            chkSkipFgRam.Location = new Point(14, 92);
+            chkSkipFgRam.AutoSize = true;
+            chkSkipFgRam.BackColor = DarkTheme.CardBg;
+            chkSkipFgRam.ForeColor = DarkTheme.Text;
+            chkSkipFgRam.Checked = true;
+            chkSkipFgRam.CheckedChanged += delegate { resourceSaver.SkipForegroundRam = chkSkipFgRam.Checked; };
+            cardRamSettings.Controls.Add(chkSkipFgRam);
+
+            cardRamStatus = new DarkCard();
+            cardRamStatus.Location = new Point(0, 150);
+            cardRamStatus.Size = new Size(554, 262);
+            pageRam.Controls.Add(cardRamStatus);
+
+            lblRamStatusTitle = new Label();
+            lblRamStatusTitle.Text = "การใช้หน่วยความจำปัจจุบัน";
+            lblRamStatusTitle.Location = new Point(14, 14);
+            lblRamStatusTitle.Size = new Size(320, 22);
+            lblRamStatusTitle.Font = new Font("Leelawadee UI", 10.5f, FontStyle.Bold);
+            lblRamStatusTitle.ForeColor = DarkTheme.Text;
+            cardRamStatus.Controls.Add(lblRamStatusTitle);
+
+            lblRamStatus = new Label();
+            lblRamStatus.Location = new Point(14, 44);
+            lblRamStatus.Size = new Size(526, 98);
+            lblRamStatus.ForeColor = DarkTheme.Text;
+            lblRamStatus.Text = "กำลังตรวจสอบ RAM...";
+            cardRamStatus.Controls.Add(lblRamStatus);
+
+            lblRamNote = new Label();
+            lblRamNote.Location = new Point(14, 150);
+            lblRamNote.Size = new Size(526, 48);
+            lblRamNote.Font = new Font("Leelawadee UI", 8.5f);
+            lblRamNote.ForeColor = DarkTheme.Muted;
+            lblRamNote.Text = "หมายเหตุ: ค่าเริ่มต้นจำกัดแบบยืดหยุ่น ~1.5 GB / จอ (และพักอัตโนมัติ 10 วินาทีรอบช่วง Anti-AFK ขยับจอ) เพื่อลดโอกาสแรมเต็มโดยไม่ทำให้เซิฟ VIP ค้างหรือหลุด";
+            cardRamStatus.Controls.Add(lblRamNote);
+
+            btnTrimRamNow = new DarkButton();
+            btnTrimRamNow.Kind = DarkButtonKind.Primary;
+            btnTrimRamNow.Text = "ล้าง RAM ตอนนี้";
+            btnTrimRamNow.Location = new Point(14, 212);
+            btnTrimRamNow.Size = new Size(526, 36);
+            btnTrimRamNow.Font = new Font("Leelawadee UI", 9.8f, FontStyle.Bold);
+            btnTrimRamNow.Click += delegate { TriggerTrimRamNow(); };
+            cardRamStatus.Controls.Add(btnTrimRamNow);
+        }
+
+        void BuildResourcePage()
+        {
+            cardResSettings = new DarkCard();
+            cardResSettings.Location = new Point(0, 0);
+            cardResSettings.Size = new Size(554, 224);
+            pageResource.Controls.Add(cardResSettings);
+
+            chkResourceEnabled = new CheckBox();
+            chkResourceEnabled.Text = "เปิดโหมดประหยัดทรัพยากร (CPU / EcoQoS / ย่อหน้าต่าง)";
+            chkResourceEnabled.Location = new Point(14, 14);
+            chkResourceEnabled.AutoSize = true;
+            chkResourceEnabled.BackColor = DarkTheme.CardBg;
+            chkResourceEnabled.ForeColor = DarkTheme.Text;
+            chkResourceEnabled.Font = new Font("Leelawadee UI", 10f, FontStyle.Bold);
+            chkResourceEnabled.Checked = true;
+            chkResourceEnabled.CheckedChanged += delegate { SetResourceEnabled(chkResourceEnabled.Checked); };
+            cardResSettings.Controls.Add(chkResourceEnabled);
+
+            lblCpuPriority = new Label();
+            lblCpuPriority.Text = "ระดับความสำคัญ CPU:";
+            lblCpuPriority.Location = new Point(14, 50);
+            lblCpuPriority.AutoSize = true;
+            lblCpuPriority.ForeColor = DarkTheme.Muted;
+            cardResSettings.Controls.Add(lblCpuPriority);
+
+            cmbCpuPriority = new DarkComboBox();
+            cmbCpuPriority.Location = new Point(196, 46);
+            cmbCpuPriority.Size = new Size(344, 28);
+            cmbCpuPriority.Items.Add("ปกติ (Normal)");
+            cmbCpuPriority.Items.Add("ต่ำกว่าปกติ (Below Normal)");
+            cmbCpuPriority.Items.Add("ประหยัดสุด (Idle)");
+            cmbCpuPriority.SelectedIndex = (int)CpuPriorityPreset.BelowNormal;
+            cmbCpuPriority.SelectedIndexChanged += delegate
+            {
+                if (cmbCpuPriority.SelectedIndex >= 0)
+                    resourceSaver.CpuPriority = (CpuPriorityPreset)cmbCpuPriority.SelectedIndex;
+            };
+            cardResSettings.Controls.Add(cmbCpuPriority);
+
+            chkEcoQoS = new CheckBox();
+            chkEcoQoS.Text = "โหมดประหยัดไฟ CPU (EcoQoS / Efficiency Mode)";
+            chkEcoQoS.Location = new Point(14, 84);
+            chkEcoQoS.AutoSize = true;
+            chkEcoQoS.BackColor = DarkTheme.CardBg;
+            chkEcoQoS.ForeColor = DarkTheme.Text;
+            chkEcoQoS.Checked = true;
+            chkEcoQoS.CheckedChanged += delegate { resourceSaver.EcoQoS = chkEcoQoS.Checked; };
+            cardResSettings.Controls.Add(chkEcoQoS);
+
+            lblAffinity = new Label();
+            lblAffinity.Text = "จำกัด Core CPU:";
+            lblAffinity.Location = new Point(14, 118);
+            lblAffinity.AutoSize = true;
+            lblAffinity.ForeColor = DarkTheme.Muted;
+            cardResSettings.Controls.Add(lblAffinity);
+
+            cmbAffinity = new DarkComboBox();
+            cmbAffinity.Location = new Point(196, 114);
+            cmbAffinity.Size = new Size(344, 28);
+            AffinityInfo aff = resourceSaver.AffinityInfo;
+            cmbAffinity.Items.Add("ทุก Core (ปกติ — " + aff.LogicalCount + " Threads)");
+            if (aff.Supported)
+            {
+                cmbAffinity.Items.Add("เว้น 2 Threads ให้ระบบ");
+                cmbAffinity.Items.Add("ใช้ 50% Cores");
+                cmbAffinity.Items.Add("จำกัด " + aff.EconomyThreadCount + " Threads (ประหยัดสุด)");
+            }
+            else
+            {
+                cmbAffinity.Enabled = false;
+            }
+            cmbAffinity.SelectedIndex = 0;
+            cmbAffinity.SelectedIndexChanged += delegate
+            {
+                if (cmbAffinity.SelectedIndex >= 0)
+                    resourceSaver.Affinity = (AffinityPreset)cmbAffinity.SelectedIndex;
+            };
+            cardResSettings.Controls.Add(cmbAffinity);
+
+            lblAutoMin = new Label();
+            lblAutoMin.Text = "ย่อหน้าต่างที่ไม่ได้ใช้งาน:";
+            lblAutoMin.Location = new Point(14, 152);
+            lblAutoMin.AutoSize = true;
+            lblAutoMin.ForeColor = DarkTheme.Muted;
+            cardResSettings.Controls.Add(lblAutoMin);
+
+            cmbAutoMin = new DarkComboBox();
+            cmbAutoMin.Location = new Point(196, 148);
+            cmbAutoMin.Size = new Size(150, 28);
+            cmbAutoMin.Items.Add("ปิด");
+            cmbAutoMin.Items.Add("15 วิ");
+            cmbAutoMin.Items.Add("30 วิ");
+            cmbAutoMin.Items.Add("60 วิ");
+            cmbAutoMin.SelectedIndex = 2; // 30 วิ
+            cmbAutoMin.SelectedIndexChanged += delegate
+            {
+                int idx = cmbAutoMin.SelectedIndex;
+                if (idx >= 0 && idx < AutoMinChoices.Length)
+                    resourceSaver.AutoMinimizeSeconds = AutoMinChoices[idx];
+            };
+            cardResSettings.Controls.Add(cmbAutoMin);
+
+            chkBoostFg = new CheckBox();
+            chkBoostFg.Text = "คืนพลังเต็มเมื่อคลิกเข้าจอที่เล่นอยู่ (Active Window Boost)";
+            chkBoostFg.Location = new Point(14, 186);
+            chkBoostFg.AutoSize = true;
+            chkBoostFg.BackColor = DarkTheme.CardBg;
+            chkBoostFg.ForeColor = DarkTheme.Text;
+            chkBoostFg.Checked = true;
+            chkBoostFg.CheckedChanged += delegate { resourceSaver.BoostForegroundWindow = chkBoostFg.Checked; };
+            cardResSettings.Controls.Add(chkBoostFg);
+
+            cardResStatus = new DarkCard();
+            cardResStatus.Location = new Point(0, 236);
+            cardResStatus.Size = new Size(554, 176);
+            pageResource.Controls.Add(cardResStatus);
+
+            lblResStatusTitle = new Label();
+            lblResStatusTitle.Text = "สถานะประหยัดทรัพยากร & ตั้งค่าเกม";
+            lblResStatusTitle.Location = new Point(14, 12);
+            lblResStatusTitle.Size = new Size(340, 22);
+            lblResStatusTitle.Font = new Font("Leelawadee UI", 10.5f, FontStyle.Bold);
+            lblResStatusTitle.ForeColor = DarkTheme.Text;
+            cardResStatus.Controls.Add(lblResStatusTitle);
+
+            lblResourceStatus = new Label();
+            lblResourceStatus.Location = new Point(14, 42);
+            lblResourceStatus.Size = new Size(526, 72);
+            lblResourceStatus.ForeColor = DarkTheme.Muted;
+            lblResourceStatus.Text = "กำลังเริ่มโหมดประหยัดทรัพยากร...";
+            cardResStatus.Controls.Add(lblResourceStatus);
+
+            btnEconomyXml = new DarkButton();
+            btnEconomyXml.Kind = DarkButtonKind.Secondary;
+            btnEconomyXml.Text = "ตั้งค่าประหยัดใน Roblox (30 FPS / กราฟิก 1)";
+            btnEconomyXml.Location = new Point(14, 124);
+            btnEconomyXml.Size = new Size(526, 36);
+            btnEconomyXml.Click += delegate { ApplyEconomyXml(); };
+            cardResStatus.Controls.Add(btnEconomyXml);
+        }
+
+        void BuildTray()
+        {
             ContextMenuStrip menu = new ContextMenuStrip();
+            menu.Renderer = new DarkToolStripRenderer();
+            menu.ShowImageMargin = true;
+            menu.BackColor = DarkTheme.CardBg;
+            menu.ForeColor = DarkTheme.Text;
+
             menu.Items.Add("แสดงหน้าต่าง (Show)", null, delegate { ShowFromTray(); });
             menu.Items.Add(new ToolStripSeparator());
 
@@ -272,370 +980,26 @@ namespace RobloxMulti
             tray.ContextMenuStrip = menu;
             tray.Visible = true;
             tray.DoubleClick += delegate { ShowFromTray(); };
-
-            timer = new System.Windows.Forms.Timer();
-            timer.Interval = 1000;
-            timer.Tick += delegate { OnTick(); };
-
-            LoadSavedAccounts();
         }
 
-        void BuildLaunchTab()
+        static ToolTip CreateDarkToolTip()
         {
-            btnLoginEdge = new Button();
-            btnLoginEdge.Text = "+ ล็อกอินในแอป (Edge)";
-            btnLoginEdge.Location = new Point(10, 10);
-            btnLoginEdge.Size = new Size(166, 30);
-            btnLoginEdge.Click += delegate { OnLoginEdgeClick(); };
-            tabLaunch.Controls.Add(btnLoginEdge);
-
-            btnImportCookie = new Button();
-            btnImportCookie.Text = "+ ใส่ Cookie";
-            btnImportCookie.Location = new Point(182, 10);
-            btnImportCookie.Size = new Size(110, 30);
-            btnImportCookie.Click += delegate { OnImportCookieClick(); };
-            tabLaunch.Controls.Add(btnImportCookie);
-
-            btnRemoveAccount = new Button();
-            btnRemoveAccount.Text = "ลบบัญชี";
-            btnRemoveAccount.Location = new Point(298, 10);
-            btnRemoveAccount.Size = new Size(92, 30);
-            btnRemoveAccount.Click += delegate { OnRemoveSelectedAccount(); };
-            tabLaunch.Controls.Add(btnRemoveAccount);
-
-            btnRefreshAccounts = new Button();
-            btnRefreshAccounts.Text = "เช็คสถานะ";
-            btnRefreshAccounts.Location = new Point(396, 10);
-            btnRefreshAccounts.Size = new Size(94, 30);
-            btnRefreshAccounts.Click += delegate { OnValidateAllAccounts(); };
-            tabLaunch.Controls.Add(btnRefreshAccounts);
-
-            lstAccounts = new CheckedListBox();
-            lstAccounts.Location = new Point(10, 46);
-            lstAccounts.Size = new Size(480, 90);
-            lstAccounts.CheckOnClick = true;
-            lstAccounts.IntegralHeight = false;
-            lstAccounts.ItemCheck += OnAccountItemCheck;
-            tabLaunch.Controls.Add(lstAccounts);
-
-            rbNormal = new RadioButton();
-            rbNormal.Text = "เซิฟปกติ (Normal)";
-            rbNormal.Location = new Point(10, 142);
-            rbNormal.AutoSize = true;
-            rbNormal.Checked = true;
-            rbNormal.CheckedChanged += delegate { UpdateServerModeLabels(); };
-            tabLaunch.Controls.Add(rbNormal);
-
-            rbVip = new RadioButton();
-            rbVip.Text = "เซิฟ VIP (Private Server)";
-            rbVip.Location = new Point(168, 142);
-            rbVip.AutoSize = true;
-            rbVip.CheckedChanged += delegate { UpdateServerModeLabels(); };
-            tabLaunch.Controls.Add(rbVip);
-
-            chkAutoRejoin = new CheckBox();
-            chkAutoRejoin.Text = "เข้าใหม่เมื่อหลุด";
-            chkAutoRejoin.Location = new Point(358, 142);
-            chkAutoRejoin.AutoSize = true;
-            chkAutoRejoin.Checked = true;
-            chkAutoRejoin.CheckedChanged += delegate { launcher.AutoRejoin = chkAutoRejoin.Checked; };
-            tabLaunch.Controls.Add(chkAutoRejoin);
-
-            lblServerInput = new Label();
-            lblServerInput.Text = "Place ID / ลิงก์เกม:";
-            lblServerInput.Location = new Point(10, 172);
-            lblServerInput.Size = new Size(124, 22);
-            tabLaunch.Controls.Add(lblServerInput);
-
-            txtServerInput = new TextBox();
-            txtServerInput.Location = new Point(138, 169);
-            txtServerInput.Size = new Size(352, 24);
-            tabLaunch.Controls.Add(txtServerInput);
-
-            lblJobId = new Label();
-            lblJobId.Text = "Job ID (ไม่บังคับ):";
-            lblJobId.Location = new Point(10, 200);
-            lblJobId.Size = new Size(124, 22);
-            tabLaunch.Controls.Add(lblJobId);
-
-            txtJobId = new TextBox();
-            txtJobId.Location = new Point(138, 197);
-            txtJobId.Size = new Size(176, 24);
-            tabLaunch.Controls.Add(txtJobId);
-
-            lblStagger = new Label();
-            lblStagger.Text = "หน่วง/จอ:";
-            lblStagger.Location = new Point(322, 200);
-            lblStagger.AutoSize = true;
-            tabLaunch.Controls.Add(lblStagger);
-
-            cmbStagger = new ComboBox();
-            cmbStagger.DropDownStyle = ComboBoxStyle.DropDownList;
-            cmbStagger.Location = new Point(394, 197);
-            cmbStagger.Size = new Size(96, 24);
-            foreach (int secs in StaggerChoices) cmbStagger.Items.Add(secs + " วิ");
-            cmbStagger.SelectedIndex = 1; // 7 วิ
-            cmbStagger.SelectedIndexChanged += delegate
+            ToolTip tt = new ToolTip();
+            tt.OwnerDraw = true;
+            tt.BackColor = DarkTheme.CardBg;
+            tt.ForeColor = DarkTheme.Text;
+            tt.Draw += delegate(object s, DrawToolTipEventArgs e)
             {
-                int idx = cmbStagger.SelectedIndex;
-                if (idx >= 0 && idx < StaggerChoices.Length)
-                    launcher.StaggerSeconds = StaggerChoices[idx];
+                using (SolidBrush bg = new SolidBrush(DarkTheme.CardBg))
+                using (Pen border = new Pen(DarkTheme.CardBorder))
+                {
+                    e.Graphics.FillRectangle(bg, e.Bounds);
+                    e.Graphics.DrawRectangle(border, 0, 0, e.Bounds.Width - 1, e.Bounds.Height - 1);
+                }
+                TextRenderer.DrawText(e.Graphics, e.ToolTipText, e.Font, e.Bounds, DarkTheme.Text,
+                    TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPrefix);
             };
-            tabLaunch.Controls.Add(cmbStagger);
-
-            lblLaunchStatus = new Label();
-            lblLaunchStatus.Location = new Point(10, 228);
-            lblLaunchStatus.Size = new Size(480, 40);
-            lblLaunchStatus.ForeColor = Color.DarkSlateGray;
-            lblLaunchStatus.Text = "พร้อมเปิดเกม (กด \"+ ล็อกอินในแอป (Edge)\" เพื่อเพิ่มบัญชี)";
-            tabLaunch.Controls.Add(lblLaunchStatus);
-
-            btnLaunchSelected = new Button();
-            btnLaunchSelected.Text = "เปิดเกมบัญชีที่เลือก";
-            btnLaunchSelected.Location = new Point(10, 272);
-            btnLaunchSelected.Size = new Size(318, 34);
-            btnLaunchSelected.Click += delegate { OnLaunchSelectedAccounts(); };
-            tabLaunch.Controls.Add(btnLaunchSelected);
-
-            btnStopQueue = new Button();
-            btnStopQueue.Text = "หยุดคิว / Rejoin";
-            btnStopQueue.Location = new Point(334, 272);
-            btnStopQueue.Size = new Size(156, 34);
-            btnStopQueue.Click += delegate { launcher.StopAllSessions(); UpdateLauncherUi(); };
-            tabLaunch.Controls.Add(btnStopQueue);
-        }
-
-        void BuildAfkTab()
-        {
-            chkAfkEnabled = new CheckBox();
-            chkAfkEnabled.Text = "เปิดกันหลุด AFK (ขยับกล้องอัตโนมัติ)";
-            chkAfkEnabled.Location = new Point(12, 14);
-            chkAfkEnabled.AutoSize = true;
-            chkAfkEnabled.Checked = true;
-            chkAfkEnabled.CheckedChanged += delegate { SetAfkEnabled(chkAfkEnabled.Checked); };
-            tabAfk.Controls.Add(chkAfkEnabled);
-
-            lblInterval = new Label();
-            lblInterval.Text = "ทุกๆ:";
-            lblInterval.Location = new Point(316, 16);
-            lblInterval.AutoSize = true;
-            tabAfk.Controls.Add(lblInterval);
-
-            cmbInterval = new ComboBox();
-            cmbInterval.DropDownStyle = ComboBoxStyle.DropDownList;
-            cmbInterval.Location = new Point(358, 12);
-            cmbInterval.Size = new Size(126, 26);
-            foreach (int mins in IntervalChoices) cmbInterval.Items.Add(mins + " นาที");
-            cmbInterval.SelectedIndex = 1; // 14 นาที
-            cmbInterval.SelectedIndexChanged += delegate
-            {
-                int idx = cmbInterval.SelectedIndex;
-                if (idx >= 0 && idx < IntervalChoices.Length)
-                    antiAfk.IntervalMinutes = IntervalChoices[idx];
-            };
-            tabAfk.Controls.Add(cmbInterval);
-
-            chkIncludeMin = new CheckBox();
-            chkIncludeMin.Text = "ขยับหน้าต่างที่ย่ออยู่ด้วย (ซ่อนไม่ให้กะพริบ)";
-            chkIncludeMin.Location = new Point(12, 48);
-            chkIncludeMin.AutoSize = true;
-            chkIncludeMin.Checked = true;
-            chkIncludeMin.CheckedChanged += delegate { antiAfk.IncludeMinimized = chkIncludeMin.Checked; };
-            tabAfk.Controls.Add(chkIncludeMin);
-
-            chkKeepAwake = new CheckBox();
-            chkKeepAwake.Text = "ป้องกันคอมพิวเตอร์หลับ (Sleep) ระหว่างเปิดอยู่";
-            chkKeepAwake.Location = new Point(12, 78);
-            chkKeepAwake.AutoSize = true;
-            chkKeepAwake.Checked = true;
-            chkKeepAwake.CheckedChanged += delegate { antiAfk.KeepAwake = chkKeepAwake.Checked; };
-            tabAfk.Controls.Add(chkKeepAwake);
-
-            lblAfkStatus = new Label();
-            lblAfkStatus.Location = new Point(12, 114);
-            lblAfkStatus.Size = new Size(476, 144);
-            lblAfkStatus.ForeColor = Color.DarkSlateGray;
-            lblAfkStatus.Text = "กำลังเริ่ม Anti-AFK...";
-            tabAfk.Controls.Add(lblAfkStatus);
-
-            btnNudgeNow = new Button();
-            btnNudgeNow.Text = "ขยับ Roblox ตอนนี้";
-            btnNudgeNow.Location = new Point(12, 268);
-            btnNudgeNow.Size = new Size(476, 34);
-            btnNudgeNow.Click += delegate { TriggerNudgeNow(); };
-            tabAfk.Controls.Add(btnNudgeNow);
-        }
-
-        void BuildRamTab()
-        {
-            lblRamMode = new Label();
-            lblRamMode.Text = "โหมดจัดการ RAM:";
-            lblRamMode.Location = new Point(12, 16);
-            lblRamMode.AutoSize = true;
-            tabRam.Controls.Add(lblRamMode);
-
-            cmbRamMode = new ComboBox();
-            cmbRamMode.DropDownStyle = ComboBoxStyle.DropDownList;
-            cmbRamMode.Location = new Point(146, 12);
-            cmbRamMode.Size = new Size(338, 26);
-            cmbRamMode.Items.Add("ไม่จำกัด (ปกติ)");
-            cmbRamMode.Items.Add("Auto Trim (ลด RAM พื้นหลังทุก ~60 วิ)");
-            cmbRamMode.Items.Add("จำกัด ~512 MB / จอ");
-            cmbRamMode.Items.Add("จำกัด ~1 GB / จอ");
-            cmbRamMode.Items.Add("จำกัด ~1.5 GB / จอ");
-            cmbRamMode.Items.Add("จำกัด ~2 GB / จอ");
-            cmbRamMode.SelectedIndex = (int)RamMode.Cap1536MB;
-            cmbRamMode.SelectedIndexChanged += delegate
-            {
-                if (cmbRamMode.SelectedIndex >= 0)
-                    resourceSaver.RamMode = (RamMode)cmbRamMode.SelectedIndex;
-            };
-            tabRam.Controls.Add(cmbRamMode);
-
-            chkSkipFgRam = new CheckBox();
-            chkSkipFgRam.Text = "ไม่ลดแรมหน้าต่างที่กำลังเล่นอยู่";
-            chkSkipFgRam.Location = new Point(12, 50);
-            chkSkipFgRam.AutoSize = true;
-            chkSkipFgRam.Checked = true;
-            chkSkipFgRam.CheckedChanged += delegate { resourceSaver.SkipForegroundRam = chkSkipFgRam.Checked; };
-            tabRam.Controls.Add(chkSkipFgRam);
-
-            lblRamStatus = new Label();
-            lblRamStatus.Location = new Point(12, 84);
-            lblRamStatus.Size = new Size(476, 118);
-            lblRamStatus.ForeColor = Color.DarkSlateGray;
-            lblRamStatus.Text = "กำลังตรวจสอบ RAM...";
-            tabRam.Controls.Add(lblRamStatus);
-
-            lblRamNote = new Label();
-            lblRamNote.Location = new Point(12, 210);
-            lblRamNote.Size = new Size(476, 48);
-            lblRamNote.Font = new Font("Leelawadee UI", 8.5f);
-            lblRamNote.ForeColor = Color.DimGray;
-            lblRamNote.Text = "หมายเหตุ: ค่าเริ่มต้นจำกัดแบบยืดหยุ่น ~1.5 GB / จอ (และพักอัตโนมัติช่วง Anti-AFK ขยับจอ) เพื่อลดอาการแรมเต็มโดยไม่ทำให้เซิฟ VIP กระตุกหรือหลุด";
-            tabRam.Controls.Add(lblRamNote);
-
-            btnTrimRamNow = new Button();
-            btnTrimRamNow.Text = "ล้าง RAM ตอนนี้";
-            btnTrimRamNow.Location = new Point(12, 268);
-            btnTrimRamNow.Size = new Size(476, 34);
-            btnTrimRamNow.Click += delegate { TriggerTrimRamNow(); };
-            tabRam.Controls.Add(btnTrimRamNow);
-        }
-
-        void BuildResourceTab()
-        {
-            chkResourceEnabled = new CheckBox();
-            chkResourceEnabled.Text = "เปิดโหมดประหยัดทรัพยากร (Resource Saver)";
-            chkResourceEnabled.Location = new Point(12, 10);
-            chkResourceEnabled.AutoSize = true;
-            chkResourceEnabled.Checked = true;
-            chkResourceEnabled.CheckedChanged += delegate { SetResourceEnabled(chkResourceEnabled.Checked); };
-            tabResource.Controls.Add(chkResourceEnabled);
-
-            lblCpuPriority = new Label();
-            lblCpuPriority.Text = "ระดับความสำคัญ CPU:";
-            lblCpuPriority.Location = new Point(12, 40);
-            lblCpuPriority.AutoSize = true;
-            tabResource.Controls.Add(lblCpuPriority);
-
-            cmbCpuPriority = new ComboBox();
-            cmbCpuPriority.DropDownStyle = ComboBoxStyle.DropDownList;
-            cmbCpuPriority.Location = new Point(176, 36);
-            cmbCpuPriority.Size = new Size(308, 26);
-            cmbCpuPriority.Items.Add("ปกติ (Normal)");
-            cmbCpuPriority.Items.Add("ต่ำกว่าปกติ (Below Normal)");
-            cmbCpuPriority.Items.Add("ประหยัดสุด (Idle)");
-            cmbCpuPriority.SelectedIndex = (int)CpuPriorityPreset.BelowNormal;
-            cmbCpuPriority.SelectedIndexChanged += delegate
-            {
-                if (cmbCpuPriority.SelectedIndex >= 0)
-                    resourceSaver.CpuPriority = (CpuPriorityPreset)cmbCpuPriority.SelectedIndex;
-            };
-            tabResource.Controls.Add(cmbCpuPriority);
-
-            chkEcoQoS = new CheckBox();
-            chkEcoQoS.Text = "โหมดประหยัดไฟ CPU (EcoQoS / Efficiency Mode)";
-            chkEcoQoS.Location = new Point(12, 68);
-            chkEcoQoS.AutoSize = true;
-            chkEcoQoS.Checked = true;
-            chkEcoQoS.CheckedChanged += delegate { resourceSaver.EcoQoS = chkEcoQoS.Checked; };
-            tabResource.Controls.Add(chkEcoQoS);
-
-            lblAffinity = new Label();
-            lblAffinity.Text = "จำกัด Core CPU:";
-            lblAffinity.Location = new Point(12, 96);
-            lblAffinity.AutoSize = true;
-            tabResource.Controls.Add(lblAffinity);
-
-            cmbAffinity = new ComboBox();
-            cmbAffinity.DropDownStyle = ComboBoxStyle.DropDownList;
-            cmbAffinity.Location = new Point(176, 92);
-            cmbAffinity.Size = new Size(308, 26);
-            AffinityInfo aff = resourceSaver.AffinityInfo;
-            cmbAffinity.Items.Add("ทุก Core (ปกติ — " + aff.LogicalCount + " Threads)");
-            if (aff.Supported)
-            {
-                cmbAffinity.Items.Add("เว้น 2 Threads ให้ระบบ");
-                cmbAffinity.Items.Add("ใช้ 50% Cores");
-                cmbAffinity.Items.Add("จำกัด " + aff.EconomyThreadCount + " Threads (ประหยัดสุด)");
-            }
-            else
-            {
-                cmbAffinity.Enabled = false;
-            }
-            cmbAffinity.SelectedIndex = 0;
-            cmbAffinity.SelectedIndexChanged += delegate
-            {
-                if (cmbAffinity.SelectedIndex >= 0)
-                    resourceSaver.Affinity = (AffinityPreset)cmbAffinity.SelectedIndex;
-            };
-            tabResource.Controls.Add(cmbAffinity);
-
-            lblAutoMin = new Label();
-            lblAutoMin.Text = "ย่อหน้าต่างที่ไม่ได้ใช้งาน:";
-            lblAutoMin.Location = new Point(12, 126);
-            lblAutoMin.AutoSize = true;
-            tabResource.Controls.Add(lblAutoMin);
-
-            cmbAutoMin = new ComboBox();
-            cmbAutoMin.DropDownStyle = ComboBoxStyle.DropDownList;
-            cmbAutoMin.Location = new Point(176, 122);
-            cmbAutoMin.Size = new Size(130, 26);
-            cmbAutoMin.Items.Add("ปิด");
-            cmbAutoMin.Items.Add("15 วิ");
-            cmbAutoMin.Items.Add("30 วิ");
-            cmbAutoMin.Items.Add("60 วิ");
-            cmbAutoMin.SelectedIndex = 2; // 30 วิ
-            cmbAutoMin.SelectedIndexChanged += delegate
-            {
-                int idx = cmbAutoMin.SelectedIndex;
-                if (idx >= 0 && idx < AutoMinChoices.Length)
-                    resourceSaver.AutoMinimizeSeconds = AutoMinChoices[idx];
-            };
-            tabResource.Controls.Add(cmbAutoMin);
-
-            chkBoostFg = new CheckBox();
-            chkBoostFg.Text = "คืนพลังเต็มเมื่อคลิกเข้าจอที่เล่นอยู่";
-            chkBoostFg.Location = new Point(12, 154);
-            chkBoostFg.AutoSize = true;
-            chkBoostFg.Checked = true;
-            chkBoostFg.CheckedChanged += delegate { resourceSaver.BoostForegroundWindow = chkBoostFg.Checked; };
-            tabResource.Controls.Add(chkBoostFg);
-
-            lblResourceStatus = new Label();
-            lblResourceStatus.Location = new Point(12, 182);
-            lblResourceStatus.Size = new Size(476, 76);
-            lblResourceStatus.ForeColor = Color.DarkSlateGray;
-            lblResourceStatus.Text = "กำลังเริ่มโหมดประหยัดทรัพยากร...";
-            tabResource.Controls.Add(lblResourceStatus);
-
-            btnEconomyXml = new Button();
-            btnEconomyXml.Text = "ตั้งค่าประหยัดใน Roblox (30 FPS / กราฟิก 1)";
-            btnEconomyXml.Location = new Point(12, 268);
-            btnEconomyXml.Size = new Size(476, 34);
-            btnEconomyXml.Click += delegate { ApplyEconomyXml(); };
-            tabResource.Controls.Add(btnEconomyXml);
+            return tt;
         }
 
         protected override void OnShown(EventArgs e)
@@ -767,19 +1131,27 @@ namespace RobloxMulti
 
             if (active)
             {
-                lblStatus.Text = "● สถานะ: ทำงานอยู่ (Active)";
-                lblStatus.ForeColor = Color.ForestGreen;
-                lblDetail.Text = "เปิดเกม Roblox ได้หลายหน้าต่างแล้ว (จากตัวเปิดเกมในแอป เว็บ หรือแอป Roblox)\n" +
-                                 "ห้ามปิดโปรแกรมนี้ระหว่างเล่น — ซ่อนไว้ที่ถาดระบบได้";
+                pillStatus.Text = "Active";
+                pillStatus.DotColor = DarkTheme.Success;
+                pillStatus.PillBg = DarkTheme.SoftSuccessBg;
+                pillStatus.PillFg = DarkTheme.Success;
+
+                lblDetail.ForeColor = DarkTheme.Muted;
+                lblDetail.Text = "พร้อมเปิดหลายหน้าต่าง — ใช้ Quick Sign-In, Edge Login, เว็บ หรือแอป Roblox ได้เลย\n" +
+                                 "ห้ามปิดโปรแกรมนี้ระหว่างเล่น (กด \"ซ่อน\" หรือ X เพื่อพับไว้ถาดระบบ)";
             }
             else
             {
-                lblStatus.Text = "● สถานะ: ไม่สำเร็จ (Failed)";
-                lblStatus.ForeColor = Color.Firebrick;
+                pillStatus.Text = "Failed";
+                pillStatus.DotColor = DarkTheme.Danger;
+                pillStatus.PillBg = DarkTheme.SoftDangerBg;
+                pillStatus.PillFg = DarkTheme.Danger;
+
+                lblDetail.ForeColor = Color.FromArgb(254, 202, 202);
                 if (count > 0 && visible == 0)
                 {
-                    lblDetail.Text = "พบ Roblox ทำงานเบื้องหลังแบบไม่มีหน้าต่าง (TrayMode) " + count + " โปรเซส\n" +
-                                     "ยังถือสิทธิ์ ROBLOX_singletonEvent อยู่ — กด \"ปิด Roblox ทั้งหมด\" เพื่อเริ่มใช้งาน";
+                    lblDetail.Text = "พบ Roblox ทำงานเบื้องหลังแบบไร้หน้าต่าง (TrayMode) " + count + " โปรเซส\n" +
+                                     "ยังถือสิทธิ์ ROBLOX_singletonEvent อยู่ — กด \"ปิด Roblox ทั้งหมด\" แล้วกด \"ลองใหม่\"";
                 }
                 else
                 {
@@ -790,16 +1162,17 @@ namespace RobloxMulti
                         why = eventError;
                     else
                         why = "Roblox ที่เปิดอยู่ก่อนหน้ายังถือสิทธิ์อยู่";
-                    lblDetail.Text = why + "\nกรุณาปิด Roblox ทั้งหมด (โปรแกรมจะเปิดใช้งานเองอัตโนมัติ)";
+                    lblDetail.Text = why + "\nกรุณาปิด Roblox ทั้งหมด แล้วกด \"ลองใหม่\"";
                 }
             }
 
             int headless = Math.Max(0, count - visible);
-            lblCount.Text = headless > 0 && visible == 0
-                ? "Roblox ที่กำลังเปิดอยู่: " + count + " โปรเซส (เบื้องหลัง/ไร้หน้าต่าง " + headless + ")"
-                : "Roblox ที่กำลังเปิดอยู่: " + count + " หน้าต่าง";
+            pillScreens.Text = headless > 0 && visible == 0
+                ? count + " เบื้องหลัง"
+                : count + " หน้าต่าง";
             btnRetry.Enabled = !active;
 
+            UpdateAccountRowBadges();
             UpdateLauncherUi();
             UpdateAfkUi();
             UpdateResourceUi();
@@ -834,31 +1207,349 @@ namespace RobloxMulti
 
         void RefreshAccountsList()
         {
-            loadingAccountsList = true;
+            int prevSel = lstAccounts.SelectedIndex;
+            lstAccounts.BeginUpdate();
             try
             {
                 lstAccounts.Items.Clear();
                 foreach (RobloxAccount acc in accounts)
                 {
-                    int idx = lstAccounts.Items.Add(acc.DisplayLabel());
-                    lstAccounts.SetItemChecked(idx, acc.Checked);
+                    AccountRowItem row = new AccountRowItem();
+                    row.Account = acc;
+                    if (launcher != null)
+                        launcher.GetAccountBadge(acc.UserId, out row.BadgeText, out row.BadgeKind);
+                    else
+                    {
+                        row.BadgeText = "พร้อมเปิด";
+                        row.BadgeKind = 0;
+                    }
+                    lstAccounts.Items.Add(row);
                 }
+                if (prevSel >= 0 && prevSel < lstAccounts.Items.Count)
+                    lstAccounts.SelectedIndex = prevSel;
             }
             finally
             {
-                loadingAccountsList = false;
+                lstAccounts.EndUpdate();
             }
         }
 
-        void OnAccountItemCheck(object sender, ItemCheckEventArgs e)
+        void UpdateAccountRowBadges()
         {
-            if (loadingAccountsList) return;
-            if (e.Index >= 0 && e.Index < accounts.Count)
+            if (launcher == null || lstAccounts.Items.Count != accounts.Count) return;
+            bool changed = false;
+            for (int i = 0; i < lstAccounts.Items.Count; i++)
             {
-                accounts[e.Index].Checked = (e.NewValue == CheckState.Checked);
-                string err;
-                accountStore.Save(accounts, out err);
+                AccountRowItem row = lstAccounts.Items[i] as AccountRowItem;
+                if (row == null || row.Account == null) continue;
+                string txt;
+                int kind;
+                launcher.GetAccountBadge(row.Account.UserId, out txt, out kind);
+                if (row.BadgeText != txt || row.BadgeKind != kind)
+                {
+                    row.BadgeText = txt;
+                    row.BadgeKind = kind;
+                    changed = true;
+                }
             }
+            if (changed) lstAccounts.Invalidate();
+        }
+
+        void OnAccountRowToggled(int index)
+        {
+            if (index < 0 || index >= accounts.Count) return;
+            accounts[index].Checked = !accounts[index].Checked;
+            string err;
+            accountStore.Save(accounts, out err);
+            lstAccounts.Invalidate();
+        }
+
+        void SetAllAccountsChecked(bool value)
+        {
+            if (accounts.Count == 0) return;
+            foreach (RobloxAccount acc in accounts) acc.Checked = value;
+            string err;
+            accountStore.Save(accounts, out err);
+            lstAccounts.Invalidate();
+        }
+
+        void OnQuickSignInClick()
+        {
+            using (Form dlg = new Form())
+            using (ManualResetEvent cancelEv = new ManualResetEvent(false))
+            {
+                dlg.Text = "Quick Sign-In (โค้ด 6 หลัก / QR)";
+                dlg.FormBorderStyle = FormBorderStyle.FixedDialog;
+                dlg.MaximizeBox = false;
+                dlg.MinimizeBox = false;
+                dlg.StartPosition = FormStartPosition.CenterParent;
+                dlg.ClientSize = new Size(420, 410);
+                dlg.BackColor = DarkTheme.Bg;
+                dlg.ForeColor = DarkTheme.Text;
+                dlg.Font = Font;
+                dlg.HandleCreated += delegate { DarkTheme.ApplyDarkTitleBar(dlg); };
+
+                DarkCard codeCard = new DarkCard();
+                codeCard.Location = new Point(16, 14);
+                codeCard.Size = new Size(388, 92);
+                dlg.Controls.Add(codeCard);
+
+                Label lblCode = new Label();
+                lblCode.Location = new Point(14, 14);
+                lblCode.Size = new Size(256, 62);
+                lblCode.Font = new Font("Consolas", 26f, FontStyle.Bold);
+                lblCode.ForeColor = DarkTheme.Text;
+                lblCode.TextAlign = ContentAlignment.MiddleCenter;
+                lblCode.Text = "......";
+                codeCard.Controls.Add(lblCode);
+
+                DarkButton btnCopy = new DarkButton();
+                btnCopy.Kind = DarkButtonKind.Secondary;
+                btnCopy.Text = "คัดลอกโค้ด";
+                btnCopy.Location = new Point(278, 28);
+                btnCopy.Size = new Size(96, 34);
+                btnCopy.Enabled = false;
+                codeCard.Controls.Add(btnCopy);
+
+                DarkCard qrWrap = new DarkCard();
+                qrWrap.FillColor = Color.White;
+                qrWrap.BorderColor = DarkTheme.CardBorder;
+                qrWrap.Location = new Point(130, 116);
+                qrWrap.Size = new Size(160, 160);
+                dlg.Controls.Add(qrWrap);
+
+                PictureBox picQr = new PictureBox();
+                picQr.Location = new Point(8, 8);
+                picQr.Size = new Size(144, 144);
+                picQr.SizeMode = PictureBoxSizeMode.Zoom;
+                picQr.BackColor = Color.White;
+                qrWrap.Controls.Add(picQr);
+
+                Label lblGuide = new Label();
+                lblGuide.Location = new Point(16, 284);
+                lblGuide.Size = new Size(388, 38);
+                lblGuide.ForeColor = DarkTheme.Muted;
+                lblGuide.Font = new Font("Leelawadee UI", 8.8f);
+                lblGuide.TextAlign = ContentAlignment.MiddleCenter;
+                lblGuide.Text = "เปิดแอปหรือเว็บ Roblox → เมนู Quick Sign-In\nสแกน QR Code หรือกรอกโค้ด 6 หลักด้านบนแล้วยืนยัน";
+                dlg.Controls.Add(lblGuide);
+
+                Label lblState = new Label();
+                lblState.Location = new Point(16, 326);
+                lblState.Size = new Size(388, 24);
+                lblState.ForeColor = DarkTheme.Accent;
+                lblState.TextAlign = ContentAlignment.MiddleCenter;
+                lblState.Text = "กำลังขอโค้ดจาก Roblox...";
+                dlg.Controls.Add(lblState);
+
+                DarkButton btnCancel = new DarkButton();
+                btnCancel.Kind = DarkButtonKind.Secondary;
+                btnCancel.Text = "ยกเลิก";
+                btnCancel.Location = new Point(150, 360);
+                btnCancel.Size = new Size(120, 34);
+                dlg.Controls.Add(btnCancel);
+
+                string activeCode = null;
+                string activePrivateKey = null;
+                bool userCancelled = false;
+                bool programmaticClose = false;
+                RobloxAccount captured = null;
+                string fatalErr = null;
+                bool fallbackToEdge = false;
+
+                btnCopy.Click += delegate
+                {
+                    if (!string.IsNullOrEmpty(activeCode))
+                    {
+                        try { Clipboard.SetText(activeCode); lblState.Text = "คัดลอกโค้ด " + activeCode + " แล้ว"; }
+                        catch { }
+                    }
+                };
+
+                btnCancel.Click += delegate
+                {
+                    userCancelled = true;
+                    cancelEv.Set();
+                    dlg.DialogResult = DialogResult.Cancel;
+                    dlg.Close();
+                };
+
+                dlg.FormClosing += delegate
+                {
+                    if (!programmaticClose) userCancelled = true;
+                    cancelEv.Set();
+                };
+
+                dlg.Shown += delegate
+                {
+                    Thread t = new Thread(delegate()
+                    {
+                        QuickSignInInfo info;
+                        string createErr;
+                        if (!QuickSignInSession.Create(out info, out createErr))
+                        {
+                            fatalErr = createErr;
+                            CloseModalSafe(dlg, false, ref programmaticClose);
+                            return;
+                        }
+
+                        activeCode = info.Code;
+                        activePrivateKey = info.PrivateKey;
+
+                        InvokeOnDialog(dlg, delegate
+                        {
+                            lblCode.Text = info.Code;
+                            btnCopy.Enabled = true;
+                            if (info.QrPngBytes != null && info.QrPngBytes.Length > 0)
+                            {
+                                try
+                                {
+                                    using (MemoryStream ms = new MemoryStream(info.QrPngBytes))
+                                    {
+                                        picQr.Image = Image.FromStream(ms);
+                                    }
+                                }
+                                catch { }
+                            }
+                        });
+
+                        while (!cancelEv.WaitOne(1800))
+                        {
+                            TimeSpan left = info.ExpirationUtc - DateTime.UtcNow;
+                            if (left <= TimeSpan.Zero)
+                            {
+                                fatalErr = "โค้ด Quick Sign-In หมดอายุแล้ว กรุณาลองใหม่อีกครั้ง";
+                                CloseModalSafe(dlg, false, ref programmaticClose);
+                                return;
+                            }
+
+                            QuickSignInStatus st;
+                            string pollErr;
+                            if (!QuickSignInSession.PollStatus(info.Code, info.PrivateKey, out st, out pollErr))
+                            {
+                                InvokeOnDialog(dlg, delegate
+                                {
+                                    lblState.ForeColor = DarkTheme.Warning;
+                                    lblState.Text = pollErr;
+                                });
+                                continue;
+                            }
+
+                            string rem = ((int)left.TotalMinutes) + ":" + left.Seconds.ToString("00");
+                            if (string.Equals(st.Status, "Validated", StringComparison.OrdinalIgnoreCase))
+                            {
+                                InvokeOnDialog(dlg, delegate
+                                {
+                                    lblState.ForeColor = DarkTheme.Success;
+                                    lblState.Text = "ยืนยันสำเร็จ กำลังเข้าสู่ระบบ...";
+                                });
+
+                                RobloxAccount acc;
+                                bool chal;
+                                string redeemErr;
+                                if (QuickSignInSession.Redeem(info.Code, info.PrivateKey, out acc, out chal, out redeemErr))
+                                {
+                                    captured = acc;
+                                    CloseModalSafe(dlg, true, ref programmaticClose);
+                                    return;
+                                }
+                                fallbackToEdge = chal;
+                                fatalErr = redeemErr;
+                                CloseModalSafe(dlg, false, ref programmaticClose);
+                                return;
+                            }
+                            if (string.Equals(st.Status, "Cancelled", StringComparison.OrdinalIgnoreCase))
+                            {
+                                fatalErr = "คำขอ Quick Sign-In ถูกยกเลิกจากฝั่ง Roblox";
+                                CloseModalSafe(dlg, false, ref programmaticClose);
+                                return;
+                            }
+
+                            string statusLine = string.Equals(st.Status, "UserLinked", StringComparison.OrdinalIgnoreCase)
+                                ? "ยืนยันบนอุปกรณ์แล้ว (" + (st.AccountName ?? "...") + ") — รอกดยืนยันขั้นสุดท้าย • " + rem
+                                : "รอสแกน QR หรือกรอกโค้ด • เหลือเวลา " + rem;
+                            InvokeOnDialog(dlg, delegate
+                            {
+                                lblState.ForeColor = string.Equals(st.Status, "UserLinked", StringComparison.OrdinalIgnoreCase)
+                                    ? DarkTheme.Success : DarkTheme.Accent;
+                                lblState.Text = statusLine;
+                            });
+                        }
+                    });
+                    t.IsBackground = true;
+                    t.Start();
+                };
+
+                DialogResult res = dlg.ShowDialog(this);
+                if (picQr.Image != null)
+                {
+                    Image old = picQr.Image;
+                    picQr.Image = null;
+                    old.Dispose();
+                }
+
+                if (res == DialogResult.OK && captured != null)
+                {
+                    AccountStore.UpsertAccount(accounts, captured);
+                    string saveErr;
+                    accountStore.Save(accounts, out saveErr);
+                    RefreshAccountsList();
+                    lblLaunchStatus.Text = "เพิ่มบัญชีแล้ว (Quick Sign-In): " + captured.DisplayLabel() +
+                        (saveErr != null ? " (" + saveErr + ")" : "");
+                    return;
+                }
+
+                if (userCancelled && !string.IsNullOrEmpty(activeCode) && !string.IsNullOrEmpty(activePrivateKey))
+                {
+                    Thread cancelThread = new Thread(delegate() { QuickSignInSession.Cancel(activeCode, activePrivateKey); });
+                    cancelThread.IsBackground = true;
+                    cancelThread.Start();
+                    lblLaunchStatus.Text = "ยกเลิก Quick Sign-In แล้ว";
+                    return;
+                }
+
+                if (!userCancelled && !string.IsNullOrEmpty(fatalErr))
+                {
+                    if (fallbackToEdge)
+                    {
+                        DialogResult edgeChoice = MessageBox.Show(this,
+                            fatalErr + "\n\nต้องการเปิดหน้าต่าง \"ล็อกอินผ่าน Edge\" ตอนนี้เลยหรือไม่?",
+                            "RobloxMulti", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+                        if (edgeChoice == DialogResult.Yes) OnLoginEdgeClick();
+                    }
+                    else
+                    {
+                        MessageBox.Show(this, fatalErr, "RobloxMulti", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    }
+                }
+            }
+        }
+
+        static void InvokeOnDialog(Form dlg, MethodInvoker action)
+        {
+            try
+            {
+                if (dlg != null && dlg.IsHandleCreated && !dlg.IsDisposed)
+                    dlg.BeginInvoke(action);
+            }
+            catch { }
+        }
+
+        static void CloseModalSafe(Form dlg, bool ok, ref bool programmaticClose)
+        {
+            programmaticClose = true;
+            try
+            {
+                if (dlg != null && dlg.IsHandleCreated && !dlg.IsDisposed)
+                {
+                    dlg.BeginInvoke(new MethodInvoker(delegate
+                    {
+                        dlg.DialogResult = ok ? DialogResult.OK : DialogResult.Cancel;
+                        dlg.Close();
+                    }));
+                }
+            }
+            catch { }
         }
 
         void OnLoginEdgeClick()
@@ -867,7 +1558,7 @@ namespace RobloxMulti
             if (string.IsNullOrEmpty(edge))
             {
                 MessageBox.Show(this,
-                    "ไม่พบ Microsoft Edge (msedge.exe) บนเครื่องนี้\nกรุณาใช้ปุ่ม \"+ ใส่ Cookie\" แทน",
+                    "ไม่พบ Microsoft Edge (msedge.exe) บนเครื่องนี้\nกรุณาใช้ปุ่ม \"Quick Sign-In\" หรือ \"ใส่ Cookie\" แทน",
                     "RobloxMulti", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
@@ -880,32 +1571,45 @@ namespace RobloxMulti
                 waitDlg.MaximizeBox = false;
                 waitDlg.MinimizeBox = false;
                 waitDlg.StartPosition = FormStartPosition.CenterParent;
-                waitDlg.ClientSize = new Size(380, 130);
+                waitDlg.ClientSize = new Size(410, 146);
+                waitDlg.BackColor = DarkTheme.Bg;
+                waitDlg.ForeColor = DarkTheme.Text;
                 waitDlg.Font = Font;
+                waitDlg.HandleCreated += delegate { DarkTheme.ApplyDarkTitleBar(waitDlg); };
 
                 Label lbl = new Label();
                 lbl.Location = new Point(16, 16);
-                lbl.Size = new Size(348, 56);
-                lbl.Text = "กำลังเปิดหน้าต่าง Edge สำหรับล็อกอิน Roblox...\n(รองรับ CAPTCHA / 2FA / QR Code)";
+                lbl.Size = new Size(378, 66);
+                lbl.ForeColor = DarkTheme.Text;
+                lbl.Text = "กำลังเปิดหน้าต่าง Edge สำหรับล็อกอิน Roblox...\n(รองรับรหัสผ่าน, Quick Sign-In ในเว็บ, CAPTCHA, 2FA)";
                 waitDlg.Controls.Add(lbl);
 
-                Button btnCancel = new Button();
+                DarkButton btnCancel = new DarkButton();
+                btnCancel.Kind = DarkButtonKind.Secondary;
                 btnCancel.Text = "ยกเลิก";
-                btnCancel.Location = new Point(140, 82);
-                btnCancel.Size = new Size(100, 32);
-                btnCancel.Click += delegate
-                {
-                    cancelEv.Set();
-                    waitDlg.DialogResult = DialogResult.Cancel;
-                    waitDlg.Close();
-                };
+                btnCancel.Location = new Point(150, 96);
+                btnCancel.Size = new Size(110, 34);
                 waitDlg.Controls.Add(btnCancel);
 
                 RobloxAccount captured = null;
                 string loginErr = null;
-                bool completed = false;
+                bool userCancelled = false;
+                bool programmaticClose = false;
 
-                waitDlg.FormClosing += delegate { cancelEv.Set(); };
+                btnCancel.Click += delegate
+                {
+                    userCancelled = true;
+                    cancelEv.Set();
+                    waitDlg.DialogResult = DialogResult.Cancel;
+                    waitDlg.Close();
+                };
+
+                waitDlg.FormClosing += delegate
+                {
+                    if (!programmaticClose) userCancelled = true;
+                    cancelEv.Set();
+                };
+
                 waitDlg.Shown += delegate
                 {
                     Thread t = new Thread(delegate()
@@ -916,30 +1620,13 @@ namespace RobloxMulti
                             cancelEv,
                             delegate(string msg)
                             {
-                                try
-                                {
-                                    if (waitDlg.IsHandleCreated && !waitDlg.IsDisposed)
-                                        waitDlg.BeginInvoke(new MethodInvoker(delegate { lbl.Text = msg; }));
-                                }
-                                catch { }
+                                InvokeOnDialog(waitDlg, delegate { lbl.Text = msg; });
                             },
                             out acc,
                             out err);
                         captured = acc;
                         loginErr = err;
-                        completed = true;
-                        try
-                        {
-                            if (waitDlg.IsHandleCreated && !waitDlg.IsDisposed)
-                            {
-                                waitDlg.BeginInvoke(new MethodInvoker(delegate
-                                {
-                                    waitDlg.DialogResult = ok ? DialogResult.OK : DialogResult.Cancel;
-                                    waitDlg.Close();
-                                }));
-                            }
-                        }
-                        catch { }
+                        CloseModalSafe(waitDlg, ok, ref programmaticClose);
                     });
                     t.IsBackground = true;
                     t.Start();
@@ -952,10 +1639,10 @@ namespace RobloxMulti
                     string saveErr;
                     accountStore.Save(accounts, out saveErr);
                     RefreshAccountsList();
-                    lblLaunchStatus.Text = "เพิ่มบัญชีแล้ว: " + captured.DisplayLabel() +
+                    lblLaunchStatus.Text = "เพิ่มบัญชีแล้ว (Edge): " + captured.DisplayLabel() +
                         (saveErr != null ? " (" + saveErr + ")" : "");
                 }
-                else if (completed && !string.IsNullOrEmpty(loginErr) && !cancelEv.WaitOne(0))
+                else if (!userCancelled && !string.IsNullOrEmpty(loginErr))
                 {
                     MessageBox.Show(this, loginErr, "RobloxMulti", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 }
@@ -971,45 +1658,53 @@ namespace RobloxMulti
                 dlg.MaximizeBox = false;
                 dlg.MinimizeBox = false;
                 dlg.StartPosition = FormStartPosition.CenterParent;
-                dlg.ClientSize = new Size(430, 178);
+                dlg.ClientSize = new Size(450, 192);
+                dlg.BackColor = DarkTheme.Bg;
+                dlg.ForeColor = DarkTheme.Text;
                 dlg.Font = Font;
+                dlg.HandleCreated += delegate { DarkTheme.ApplyDarkTitleBar(dlg); };
 
                 Label lbl = new Label();
-                lbl.Location = new Point(14, 12);
-                lbl.Size = new Size(402, 40);
+                lbl.Location = new Point(16, 14);
+                lbl.Size = new Size(418, 40);
+                lbl.ForeColor = DarkTheme.Text;
                 lbl.Text = "วางค่า Cookie (.ROBLOSECURITY) ด้านล่าง (จะถูกเข้ารหัส DPAPI เก็บไว้ในเครื่องนี้เท่านั้น):";
                 dlg.Controls.Add(lbl);
 
-                TextBox txt = new TextBox();
-                txt.Location = new Point(14, 56);
-                txt.Size = new Size(402, 26);
+                DarkTextBox txt = new DarkTextBox();
+                txt.Location = new Point(16, 58);
+                txt.Size = new Size(418, 28);
                 txt.UseSystemPasswordChar = true;
                 dlg.Controls.Add(txt);
 
                 CheckBox chkShow = new CheckBox();
                 chkShow.Text = "แสดงตัวอักษร Cookie";
-                chkShow.Location = new Point(14, 88);
+                chkShow.Location = new Point(16, 94);
                 chkShow.AutoSize = true;
+                chkShow.BackColor = DarkTheme.Bg;
+                chkShow.ForeColor = DarkTheme.Muted;
                 chkShow.CheckedChanged += delegate { txt.UseSystemPasswordChar = !chkShow.Checked; };
                 dlg.Controls.Add(chkShow);
 
                 Label lblNote = new Label();
-                lblNote.Location = new Point(14, 114);
-                lblNote.Size = new Size(210, 22);
-                lblNote.ForeColor = Color.DimGray;
+                lblNote.Location = new Point(16, 120);
+                lblNote.Size = new Size(216, 22);
+                lblNote.ForeColor = DarkTheme.Accent;
                 lblNote.Text = "";
                 dlg.Controls.Add(lblNote);
 
-                Button btnOk = new Button();
+                DarkButton btnOk = new DarkButton();
+                btnOk.Kind = DarkButtonKind.Primary;
                 btnOk.Text = "ตรวจสอบและบันทึก";
-                btnOk.Location = new Point(226, 134);
-                btnOk.Size = new Size(118, 32);
+                btnOk.Location = new Point(236, 144);
+                btnOk.Size = new Size(124, 34);
                 dlg.Controls.Add(btnOk);
 
-                Button btnCancel = new Button();
+                DarkButton btnCancel = new DarkButton();
+                btnCancel.Kind = DarkButtonKind.Secondary;
                 btnCancel.Text = "ยกเลิก";
-                btnCancel.Location = new Point(350, 134);
-                btnCancel.Size = new Size(66, 32);
+                btnCancel.Location = new Point(366, 144);
+                btnCancel.Size = new Size(68, 34);
                 btnCancel.Click += delegate { dlg.DialogResult = DialogResult.Cancel; dlg.Close(); };
                 dlg.Controls.Add(btnCancel);
 
@@ -1029,28 +1724,21 @@ namespace RobloxMulti
                         RobloxAccount acc;
                         string err;
                         bool ok = RobloxHttp.ValidateCookie(raw, out acc, out err);
-                        try
+                        InvokeOnDialog(dlg, delegate
                         {
-                            if (dlg.IsHandleCreated && !dlg.IsDisposed)
+                            btnOk.Enabled = true;
+                            lblNote.Text = "";
+                            if (ok)
                             {
-                                dlg.BeginInvoke(new MethodInvoker(delegate
-                                {
-                                    btnOk.Enabled = true;
-                                    lblNote.Text = "";
-                                    if (ok)
-                                    {
-                                        validated = acc;
-                                        dlg.DialogResult = DialogResult.OK;
-                                        dlg.Close();
-                                    }
-                                    else
-                                    {
-                                        MessageBox.Show(dlg, err, "RobloxMulti", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                                    }
-                                }));
+                                validated = acc;
+                                dlg.DialogResult = DialogResult.OK;
+                                dlg.Close();
                             }
-                        }
-                        catch { }
+                            else
+                            {
+                                MessageBox.Show(dlg, err, "RobloxMulti", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                            }
+                        });
                     });
                     t.IsBackground = true;
                     t.Start();
@@ -1146,9 +1834,9 @@ namespace RobloxMulti
         void OnLaunchSelectedAccounts()
         {
             List<RobloxAccount> selected = new List<RobloxAccount>();
-            for (int i = 0; i < lstAccounts.Items.Count && i < accounts.Count; i++)
+            foreach (RobloxAccount acc in accounts)
             {
-                if (lstAccounts.GetItemChecked(i)) selected.Add(accounts[i]);
+                if (acc != null && acc.Checked) selected.Add(acc);
             }
             if (selected.Count == 0)
             {
@@ -1185,18 +1873,18 @@ namespace RobloxMulti
             lblLaunchStatus.Text = st;
             lblLaunchStatus.ForeColor = st.IndexOf("ไม่สำเร็จ") >= 0 || st.IndexOf("หมดอายุ") >= 0 ||
                 st.IndexOf("Challenge") >= 0 || st.IndexOf("หยุด") >= 0 || st.IndexOf("ไม่มีสิทธิ์") >= 0
-                ? Color.Firebrick : Color.DarkSlateGray;
+                ? DarkTheme.Danger : DarkTheme.Muted;
         }
 
         // ---------------------------- Tray, Resource & AFK UI ----------------------------
         void UpdateTrayTooltip(bool active, int count)
         {
-            string tip = "RobloxMulti - " + (active ? "ทำงานอยู่" : "ไม่สำเร็จ") +
-                         " | AFK:" + (antiAfk != null && antiAfk.Enabled ? "ON" : "OFF") +
-                         " | SAV:" + (resourceSaver != null && resourceSaver.Enabled ? "ON" : "OFF") +
-                         " | " + count;
-            if (tip.Length > 63) tip = tip.Substring(0, 63);
-            tray.Text = tip;
+            string tipText = "RobloxMulti - " + (active ? "Active" : "Failed") +
+                             " | AFK:" + (antiAfk != null && antiAfk.Enabled ? "ON" : "OFF") +
+                             " | SAV:" + (resourceSaver != null && resourceSaver.Enabled ? "ON" : "OFF") +
+                             " | " + count;
+            if (tipText.Length > 63) tipText = tipText.Substring(0, 63);
+            tray.Text = tipText;
         }
 
         void UpdateResourceUi()
@@ -1205,17 +1893,21 @@ namespace RobloxMulti
             ResourceSnapshot snap = resourceSaver.Snapshot;
             if (snap == null) return;
 
+            double wsMb = snap.TotalWorkingSetBytes / (1024.0 * 1024.0);
+            pillRam.Text = "RAM " + wsMb.ToString("N0") + " MB";
+            pillRam.DotColor = snap.ProcessCount > 0 ? DarkTheme.Accent : DarkTheme.Muted;
+
             lblRamStatus.Text = snap.RamStatus;
             lblRamStatus.ForeColor = snap.RamStatus.IndexOf("ล้มเหลว") >= 0 || snap.RamStatus.IndexOf("ข้อผิดพลาด") >= 0
-                ? Color.Firebrick : Color.DarkSlateGray;
+                ? DarkTheme.Danger : DarkTheme.Text;
 
             lblResourceStatus.Text = snap.ResourceStatus;
             if (snap.ResourceStatus.IndexOf("Admin") >= 0 || snap.ResourceStatus.IndexOf("ข้อผิดพลาด") >= 0)
-                lblResourceStatus.ForeColor = Color.Firebrick;
+                lblResourceStatus.ForeColor = DarkTheme.Danger;
             else if (resourceSaver.Enabled)
-                lblResourceStatus.ForeColor = Color.DarkSlateGray;
+                lblResourceStatus.ForeColor = DarkTheme.Text;
             else
-                lblResourceStatus.ForeColor = Color.DimGray;
+                lblResourceStatus.ForeColor = DarkTheme.Muted;
 
             if (!snap.EcoQoSSupported && chkEcoQoS.Enabled)
             {
@@ -1234,7 +1926,7 @@ namespace RobloxMulti
                 if (trayResourceToggle.Checked != value) trayResourceToggle.Checked = value;
                 if (resourceSaver != null) resourceSaver.Enabled = value;
                 lblResourceStatus.Text = value ? "กำลังเปิดโหมดประหยัดทรัพยากร..." : "ปิดอยู่ (กำลังคืนค่าปกติ...)";
-                lblResourceStatus.ForeColor = value ? Color.DarkSlateGray : Color.DimGray;
+                lblResourceStatus.ForeColor = value ? DarkTheme.Text : DarkTheme.Muted;
                 UpdateTrayTooltip(IsActive, cachedRobloxCount);
             }
             finally
@@ -1248,7 +1940,7 @@ namespace RobloxMulti
             if (resourceSaver == null) return;
             resourceSaver.TrimRamNow();
             lblRamStatus.Text = "กำลังล้าง RAM...";
-            lblRamStatus.ForeColor = Color.DarkSlateGray;
+            lblRamStatus.ForeColor = DarkTheme.Accent;
         }
 
         void ApplyEconomyXml()
@@ -1284,15 +1976,15 @@ namespace RobloxMulti
             if (st.IndexOf("ถูกล็อก") >= 0 || st.IndexOf("ข้อผิดพลาด") >= 0 ||
                 st.IndexOf("ล้มเหลว") >= 0 || st.IndexOf("Admin") >= 0)
             {
-                lblAfkStatus.ForeColor = Color.Firebrick;
+                lblAfkStatus.ForeColor = DarkTheme.Danger;
             }
             else if (antiAfk.Enabled)
             {
-                lblAfkStatus.ForeColor = Color.DarkSlateGray;
+                lblAfkStatus.ForeColor = DarkTheme.Text;
             }
             else
             {
-                lblAfkStatus.ForeColor = Color.DimGray;
+                lblAfkStatus.ForeColor = DarkTheme.Muted;
             }
 
             bool busy = antiAfk.CycleRunning;
@@ -1310,7 +2002,7 @@ namespace RobloxMulti
                 if (trayAfkToggle.Checked != value) trayAfkToggle.Checked = value;
                 if (antiAfk != null) antiAfk.Enabled = value;
                 lblAfkStatus.Text = value ? "กำลังเปิดใช้งาน Anti-AFK..." : "ปิดอยู่ (Anti-AFK disabled)";
-                lblAfkStatus.ForeColor = value ? Color.DarkSlateGray : Color.DimGray;
+                lblAfkStatus.ForeColor = value ? DarkTheme.Text : DarkTheme.Muted;
                 UpdateTrayTooltip(IsActive, cachedRobloxCount);
             }
             finally
@@ -1324,7 +2016,7 @@ namespace RobloxMulti
             if (antiAfk == null) return;
             antiAfk.NudgeNow();
             lblAfkStatus.Text = "กำลังเตรียมขยับ Roblox...";
-            lblAfkStatus.ForeColor = Color.DarkSlateGray;
+            lblAfkStatus.ForeColor = DarkTheme.Accent;
         }
 
         static int CountRoblox()
@@ -1367,7 +2059,6 @@ namespace RobloxMulti
                 }
             }
 
-            // Stop Auto-Rejoin before killing so user-closed sessions do not respawn.
             if (launcher != null) launcher.StopAllSessions();
 
             int failed = 0;
@@ -1452,6 +2143,7 @@ namespace RobloxMulti
                 antiAfk = null;
             }
             ReleaseAll();
+            if (tip != null) { tip.Dispose(); tip = null; }
             tray.Visible = false;
             tray.Dispose();
             base.OnFormClosed(e);
@@ -1477,23 +2169,36 @@ namespace RobloxMulti
             }
         }
 
+        static Bitmap CreateHeaderBitmap()
+        {
+            Bitmap bmp = new Bitmap(32, 32);
+            using (Graphics g = Graphics.FromImage(bmp))
+            {
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                g.Clear(Color.Transparent);
+                using (System.Drawing.Drawing2D.GraphicsPath bg = DarkTheme.CreateRoundRect(new Rectangle(1, 1, 30, 30), 7))
+                using (SolidBrush br = new SolidBrush(Color.FromArgb(30, 41, 64)))
+                using (Pen pen = new Pen(DarkTheme.Accent, 1.4f))
+                {
+                    g.FillPath(br, bg);
+                    g.DrawPath(pen, bg);
+                }
+                using (SolidBrush back = new SolidBrush(DarkTheme.Muted))
+                using (SolidBrush front = new SolidBrush(DarkTheme.Accent))
+                {
+                    g.FillRectangle(back, 7, 7, 11, 11);
+                    g.FillRectangle(front, 14, 14, 11, 11);
+                }
+            }
+            return bmp;
+        }
+
         static Icon CreateAppIcon()
         {
             try
             {
-                using (Bitmap bmp = new Bitmap(32, 32))
+                using (Bitmap bmp = CreateHeaderBitmap())
                 {
-                    using (Graphics g = Graphics.FromImage(bmp))
-                    {
-                        g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-                        g.Clear(Color.Transparent);
-                        using (SolidBrush back = new SolidBrush(Color.FromArgb(40, 40, 40)))
-                        using (SolidBrush front = new SolidBrush(Color.FromArgb(0, 162, 255)))
-                        {
-                            g.FillRectangle(back, 3, 3, 18, 18);
-                            g.FillRectangle(front, 11, 11, 18, 18);
-                        }
-                    }
                     return Icon.FromHandle(bmp.GetHicon());
                 }
             }

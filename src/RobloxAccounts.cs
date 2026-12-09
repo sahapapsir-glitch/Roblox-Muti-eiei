@@ -1,6 +1,7 @@
-// RobloxAccounts.cs - ระบบล็อกอิน Roblox ในแอป (Edge CDP) + จัดเก็บบัญชีแบบเข้ารหัส DPAPI
+// RobloxAccounts.cs - ระบบล็อกอิน Roblox ในแอป (Quick Sign-In + Edge CDP) + จัดเก็บบัญชีแบบเข้ารหัส DPAPI
 // Zero-NuGet, C# 5 compatible (.NET Framework 4.x csc.exe). Never logs or writes plaintext cookies.
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -150,7 +151,9 @@ namespace RobloxMulti
     {
         public int StatusCode;
         public string Body;
+        public byte[] RawBytes;
         public WebHeaderCollection Headers;
+        public List<string> SetCookieHeaders;
         public string Error;
     }
 
@@ -183,6 +186,26 @@ namespace RobloxMulti
             return s;
         }
 
+        public static string ExtractCookieFromSetCookieHeaders(IEnumerable<string> setCookieValues, string cookieName)
+        {
+            if (setCookieValues == null || string.IsNullOrEmpty(cookieName)) return null;
+            string latest = null;
+            foreach (string raw in setCookieValues)
+            {
+                if (string.IsNullOrEmpty(raw)) continue;
+                int semi = raw.IndexOf(';');
+                string pair = semi >= 0 ? raw.Substring(0, semi) : raw;
+                int eq = pair.IndexOf('=');
+                if (eq <= 0) continue;
+                string name = pair.Substring(0, eq).Trim();
+                if (!string.Equals(name, cookieName, StringComparison.OrdinalIgnoreCase)) continue;
+                string val = pair.Substring(eq + 1).Trim();
+                if (!string.IsNullOrEmpty(val) && !string.Equals(val, "deleted", StringComparison.OrdinalIgnoreCase))
+                    latest = val;
+            }
+            return latest;
+        }
+
         public static HttpResult Send(
             string method,
             string url,
@@ -191,9 +214,31 @@ namespace RobloxMulti
             Dictionary<string, string> extraHeaders,
             int timeoutMs)
         {
+            return SendInternal(method, url, robloSecurityCookie, jsonBody, extraHeaders, timeoutMs, false);
+        }
+
+        public static HttpResult SendBytes(
+            string method,
+            string url,
+            string robloSecurityCookie,
+            int timeoutMs)
+        {
+            return SendInternal(method, url, robloSecurityCookie, null, null, timeoutMs, true);
+        }
+
+        static HttpResult SendInternal(
+            string method,
+            string url,
+            string robloSecurityCookie,
+            string jsonBody,
+            Dictionary<string, string> extraHeaders,
+            int timeoutMs,
+            bool readBinary)
+        {
             EnsureTls12();
             HttpResult res = new HttpResult();
             res.Headers = new WebHeaderCollection();
+            res.SetCookieHeaders = new List<string>();
             try
             {
                 HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
@@ -203,7 +248,7 @@ namespace RobloxMulti
                 req.AllowAutoRedirect = true;
                 req.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
                 req.UserAgent = BrowserUserAgent;
-                req.Accept = "application/json, text/plain, */*";
+                req.Accept = readBinary ? "image/png,image/*,*/*;q=0.8" : "application/json, text/plain, */*";
 
                 if (!string.IsNullOrEmpty(robloSecurityCookie))
                     req.Headers.Add("Cookie", ".ROBLOSECURITY=" + robloSecurityCookie);
@@ -244,7 +289,9 @@ namespace RobloxMulti
                 {
                     res.StatusCode = (int)resp.StatusCode;
                     res.Headers = resp.Headers;
-                    res.Body = ReadResponseBody(resp);
+                    CollectSetCookies(resp.Headers, res.SetCookieHeaders);
+                    if (readBinary) res.RawBytes = ReadResponseBytes(resp);
+                    else res.Body = ReadResponseBody(resp);
                     return res;
                 }
             }
@@ -257,7 +304,8 @@ namespace RobloxMulti
                     {
                         res.StatusCode = (int)errResp.StatusCode;
                         res.Headers = errResp.Headers;
-                        res.Body = ReadResponseBody(errResp);
+                        CollectSetCookies(errResp.Headers, res.SetCookieHeaders);
+                        if (!readBinary) res.Body = ReadResponseBody(errResp);
                     }
                     finally { errResp.Close(); }
                     return res;
@@ -291,10 +339,28 @@ namespace RobloxMulti
                 if (!string.IsNullOrEmpty(csrf))
                 {
                     headers["X-CSRF-TOKEN"] = csrf;
-                    return Send(method, url, robloSecurityCookie, jsonBody, headers, timeoutMs);
+                    HttpResult second = Send(method, url, robloSecurityCookie, jsonBody, headers, timeoutMs);
+                    if (first.SetCookieHeaders != null && first.SetCookieHeaders.Count > 0)
+                    {
+                        List<string> merged = new List<string>(first.SetCookieHeaders);
+                        if (second.SetCookieHeaders != null) merged.AddRange(second.SetCookieHeaders);
+                        second.SetCookieHeaders = merged;
+                    }
+                    return second;
                 }
             }
             return first;
+        }
+
+        static void CollectSetCookies(WebHeaderCollection headers, List<string> target)
+        {
+            if (headers == null || target == null) return;
+            string[] values = headers.GetValues("Set-Cookie");
+            if (values == null) return;
+            foreach (string v in values)
+            {
+                if (!string.IsNullOrEmpty(v)) target.Add(v);
+            }
         }
 
         static string ReadResponseBody(HttpWebResponse resp)
@@ -305,6 +371,22 @@ namespace RobloxMulti
                 using (StreamReader sr = new StreamReader(s, Encoding.UTF8))
                 {
                     return sr.ReadToEnd();
+                }
+            }
+        }
+
+        static byte[] ReadResponseBytes(HttpWebResponse resp)
+        {
+            using (Stream s = resp.GetResponseStream())
+            {
+                if (s == null) return null;
+                using (MemoryStream ms = new MemoryStream())
+                {
+                    byte[] buf = new byte[8192];
+                    int read;
+                    while ((read = s.Read(buf, 0, buf.Length)) > 0)
+                        ms.Write(buf, 0, read);
+                    return ms.ToArray();
                 }
             }
         }
@@ -367,20 +449,242 @@ namespace RobloxMulti
         }
     }
 
+    internal sealed class QuickSignInInfo
+    {
+        public string Code;
+        public string PrivateKey;
+        public DateTime ExpirationUtc;
+        public string ImagePath;
+        public byte[] QrPngBytes;
+    }
+
+    internal sealed class QuickSignInStatus
+    {
+        public string Status; // Created | UserLinked | Validated | Cancelled
+        public string AccountName;
+        public string AccountPictureUrl;
+        public DateTime ExpirationUtc;
+    }
+
+    internal static class QuickSignInSession
+    {
+        const string BaseUrl = "https://apis.roblox.com/auth-token-service";
+
+        public static bool Create(out QuickSignInInfo info, out string error)
+        {
+            info = null;
+            error = null;
+
+            Dictionary<string, string> headers = new Dictionary<string, string>();
+            headers["Origin"] = "https://www.roblox.com";
+            headers["Referer"] = "https://www.roblox.com/";
+
+            HttpResult r = RobloxHttp.SendWithCsrf("POST", BaseUrl + "/v1/login/create", null, "{}", headers, 15000);
+            if (!string.IsNullOrEmpty(r.Error))
+            {
+                error = "เชื่อมต่อ Roblox Quick Sign-In ไม่สำเร็จ: " + r.Error;
+                return false;
+            }
+            if (r.StatusCode < 200 || r.StatusCode >= 300 || string.IsNullOrEmpty(r.Body))
+            {
+                error = "สร้างโค้ด Quick Sign-In ไม่สำเร็จ (HTTP " + r.StatusCode + ")";
+                return false;
+            }
+
+            info = ParseCreateJson(r.Body);
+            if (info == null || string.IsNullOrEmpty(info.Code) || string.IsNullOrEmpty(info.PrivateKey))
+            {
+                error = "ข้อมูลโค้ด Quick Sign-In จาก Roblox ไม่ครบถ้วน";
+                return false;
+            }
+
+            if (!string.IsNullOrEmpty(info.ImagePath))
+            {
+                string qrUrl = info.ImagePath.StartsWith("http", StringComparison.OrdinalIgnoreCase)
+                    ? info.ImagePath
+                    : (BaseUrl + (info.ImagePath.StartsWith("/") ? info.ImagePath : "/" + info.ImagePath));
+                HttpResult qrRes = RobloxHttp.SendBytes("GET", qrUrl, null, 10000);
+                if (qrRes.StatusCode == 200 && qrRes.RawBytes != null && qrRes.RawBytes.Length > 0)
+                    info.QrPngBytes = qrRes.RawBytes;
+            }
+
+            return true;
+        }
+
+        internal static QuickSignInInfo ParseCreateJson(string json)
+        {
+            if (string.IsNullOrEmpty(json)) return null;
+            try
+            {
+                JavaScriptSerializer js = new JavaScriptSerializer();
+                Dictionary<string, object> d = js.Deserialize<Dictionary<string, object>>(json);
+                if (d == null) return null;
+
+                QuickSignInInfo info = new QuickSignInInfo();
+                info.Code = d.ContainsKey("code") ? Convert.ToString(d["code"]) : "";
+                info.PrivateKey = d.ContainsKey("privateKey") ? Convert.ToString(d["privateKey"]) : "";
+                info.ImagePath = d.ContainsKey("imagePath") ? Convert.ToString(d["imagePath"]) : "";
+                info.ExpirationUtc = ParseExpirationUtc(d);
+                return info;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        public static bool PollStatus(string code, string privateKey, out QuickSignInStatus statusResult, out string error)
+        {
+            statusResult = null;
+            error = null;
+            if (string.IsNullOrEmpty(code) || string.IsNullOrEmpty(privateKey))
+            {
+                error = "ข้อมูลโค้ดไม่ครบ";
+                return false;
+            }
+
+            JavaScriptSerializer js = new JavaScriptSerializer();
+            string payload = js.Serialize(new Dictionary<string, object>
+            {
+                { "code", code },
+                { "privateKey", privateKey }
+            });
+            Dictionary<string, string> headers = new Dictionary<string, string>();
+            headers["Origin"] = "https://www.roblox.com";
+            headers["Referer"] = "https://www.roblox.com/";
+
+            HttpResult r = RobloxHttp.SendWithCsrf("POST", BaseUrl + "/v1/login/status", null, payload, headers, 10000);
+            if (!string.IsNullOrEmpty(r.Error))
+            {
+                error = "ตรวจสอบสถานะโค้ดไม่สำเร็จ: " + r.Error;
+                return false;
+            }
+            if (r.StatusCode < 200 || r.StatusCode >= 300 || string.IsNullOrEmpty(r.Body))
+            {
+                error = "สถานะโค้ดหมดอายุหรือไม่ถูกต้อง (HTTP " + r.StatusCode + ")";
+                return false;
+            }
+
+            statusResult = ParseStatusJson(r.Body);
+            if (statusResult == null)
+            {
+                error = "อ่านสถานะ Quick Sign-In ไม่สำเร็จ";
+                return false;
+            }
+            return true;
+        }
+
+        internal static QuickSignInStatus ParseStatusJson(string json)
+        {
+            if (string.IsNullOrEmpty(json)) return null;
+            try
+            {
+                JavaScriptSerializer js = new JavaScriptSerializer();
+                Dictionary<string, object> d = js.Deserialize<Dictionary<string, object>>(json);
+                if (d == null) return null;
+
+                QuickSignInStatus st = new QuickSignInStatus();
+                st.Status = d.ContainsKey("status") ? Convert.ToString(d["status"]) : "";
+                st.AccountName = d.ContainsKey("accountName") ? Convert.ToString(d["accountName"]) : "";
+                st.AccountPictureUrl = d.ContainsKey("accountPictureUrl") ? Convert.ToString(d["accountPictureUrl"]) : "";
+                st.ExpirationUtc = ParseExpirationUtc(d);
+                return st;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        public static void Cancel(string code, string privateKey)
+        {
+            if (string.IsNullOrEmpty(code) || string.IsNullOrEmpty(privateKey)) return;
+            try
+            {
+                JavaScriptSerializer js = new JavaScriptSerializer();
+                string payload = js.Serialize(new Dictionary<string, object>
+                {
+                    { "code", code },
+                    { "privateKey", privateKey }
+                });
+                RobloxHttp.SendWithCsrf("POST", BaseUrl + "/v1/login/cancel", null, payload, null, 4000);
+            }
+            catch { }
+        }
+
+        public static bool Redeem(string code, string privateKey, out RobloxAccount account, out bool challengeTriggered, out string error)
+        {
+            account = null;
+            challengeTriggered = false;
+            error = null;
+
+            JavaScriptSerializer js = new JavaScriptSerializer();
+            string payload = js.Serialize(new Dictionary<string, object>
+            {
+                { "ctype", "AuthToken" },
+                { "cvalue", code },
+                { "password", privateKey }
+            });
+            Dictionary<string, string> headers = new Dictionary<string, string>();
+            headers["Origin"] = "https://www.roblox.com";
+            headers["Referer"] = "https://www.roblox.com/login";
+
+            HttpResult r = RobloxHttp.SendWithCsrf("POST", "https://auth.roblox.com/v2/login", null, payload, headers, 15000);
+            if (!string.IsNullOrEmpty(r.Error))
+            {
+                error = "แลกสิทธิ์เข้าสู่ระบบไม่สำเร็จ: " + r.Error;
+                return false;
+            }
+            if (r.Headers != null && !string.IsNullOrEmpty(r.Headers["rblx-challenge-type"]))
+            {
+                challengeTriggered = true;
+                error = "Roblox ขอให้ยืนยัน CAPTCHA/Challenge เพิ่มเติม — กรุณาใช้ปุ่ม \"ล็อกอินผ่าน Edge\" แทน";
+                return false;
+            }
+            if (r.StatusCode < 200 || r.StatusCode >= 300)
+            {
+                error = "เข้าสู่ระบบด้วย Quick Sign-In ไม่สำเร็จ (HTTP " + r.StatusCode + ") — ลองใช้ \"ล็อกอินผ่าน Edge\" แทน";
+                return false;
+            }
+
+            string cookie = RobloxHttp.ExtractCookieFromSetCookieHeaders(r.SetCookieHeaders, ".ROBLOSECURITY");
+            if (string.IsNullOrEmpty(cookie))
+            {
+                error = "ไม่ได้รับค่า Cookie (.ROBLOSECURITY) จาก Roblox — กรุณาลองใช้ \"ล็อกอินผ่าน Edge\"";
+                return false;
+            }
+
+            return RobloxHttp.ValidateCookie(cookie, out account, out error);
+        }
+
+        static DateTime ParseExpirationUtc(Dictionary<string, object> d)
+        {
+            if (d != null && d.ContainsKey("expirationTime") && d["expirationTime"] != null)
+            {
+                DateTime dt;
+                if (DateTime.TryParse(Convert.ToString(d["expirationTime"]),
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal,
+                    out dt))
+                {
+                    return dt;
+                }
+            }
+            return DateTime.UtcNow.AddMinutes(5);
+        }
+    }
+
     internal sealed class EdgeLoginSession
     {
         public static string FindEdgeExecutable()
         {
-            string[] regPaths = new string[]
-            {
-                @"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe"
-            };
+            string regPath = @"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe";
             foreach (RegistryHive hive in new RegistryHive[] { RegistryHive.CurrentUser, RegistryHive.LocalMachine })
             {
                 try
                 {
                     using (RegistryKey baseKey = RegistryKey.OpenBaseKey(hive, RegistryView.Registry64))
-                    using (RegistryKey k = baseKey.OpenSubKey(regPaths[0]))
+                    using (RegistryKey k = baseKey.OpenSubKey(regPath))
                     {
                         if (k != null)
                         {
@@ -420,7 +724,7 @@ namespace RobloxMulti
             string edgePath = FindEdgeExecutable();
             if (string.IsNullOrEmpty(edgePath))
             {
-                error = "ไม่พบ Microsoft Edge (msedge.exe) บนเครื่องนี้\nกรุณาใช้ปุ่ม \"+ ใส่ Cookie\" แทน";
+                error = "ไม่พบ Microsoft Edge (msedge.exe) บนเครื่องนี้\nกรุณาใช้ปุ่ม \"Quick Sign-In\" หรือ \"+ ใส่ Cookie\" แทน";
                 return false;
             }
 
@@ -449,7 +753,7 @@ namespace RobloxMulti
                 }
                 if (string.IsNullOrEmpty(wsUrl))
                 {
-                    error = "หน้าต่าง Edge ถูกปิดหรือเชื่อมต่อ Debug Port ไม่สำเร็จ\n(ถ้ามีปัญหา กรุณาลองใช้ปุ่ม \"+ ใส่ Cookie\")";
+                    error = "หน้าต่าง Edge ถูกปิดหรือเชื่อมต่อ Debug Port ไม่สำเร็จ\n(ลองใช้ปุ่ม \"Quick Sign-In\" หรือ \"+ ใส่ Cookie\" แทนได้)";
                     return false;
                 }
 
@@ -459,7 +763,7 @@ namespace RobloxMulti
                     ws.ConnectAsync(new Uri(wsUrl), ctsConnect.Token).GetAwaiter().GetResult();
                 }
 
-                if (progressCallback != null) progressCallback("กรุณาล็อกอิน Roblox ในหน้าต่างที่เปิดขึ้นมา (รองรับ CAPTCHA / 2FA / QR)...");
+                if (progressCallback != null) progressCallback("กรุณาล็อกอิน Roblox ในหน้าต่าง Edge (รองรับรหัสผ่าน / Quick Sign-In / CAPTCHA / 2FA)...");
 
                 int cmdId = 1;
                 JavaScriptSerializer js = new JavaScriptSerializer();
@@ -478,18 +782,26 @@ namespace RobloxMulti
                         return false;
                     }
 
-                    string reply;
+                    string foundCookie = null;
                     try
                     {
-                        reply = SendCdpCommand(ws, cmdId++, "Storage.getCookies", 5000);
+                        string reply = SendCdpCommand(js, ws, cmdId++, "Storage.getCookies", 5000);
+                        foundCookie = ExtractRoblosecurity(js, reply);
                     }
                     catch
                     {
-                        error = "หน้าต่าง Edge ถูกปิดก่อนล็อกอินเสร็จ";
-                        return false;
+                        if (!IsDebugPortAlive(port))
+                        {
+                            error = "หน้าต่าง Edge ถูกปิดก่อนล็อกอินเสร็จ";
+                            return false;
+                        }
                     }
 
-                    string foundCookie = ExtractRoblosecurity(js, reply);
+                    if (string.IsNullOrEmpty(foundCookie))
+                    {
+                        foundCookie = TryGetCookieFromPageTarget(js, port, ref cmdId);
+                    }
+
                     if (!string.IsNullOrEmpty(foundCookie))
                     {
                         if (progressCallback != null) progressCallback("พบบัญชีแล้ว กำลังตรวจสอบสิทธิ์...");
@@ -503,7 +815,6 @@ namespace RobloxMulti
                         }
                     }
 
-                    // Double-check Edge hasn't closed silently
                     if (!IsDebugPortAlive(port))
                     {
                         error = "หน้าต่าง Edge ถูกปิดก่อนล็อกอินเสร็จ";
@@ -524,6 +835,45 @@ namespace RobloxMulti
                     try { ws.Dispose(); } catch { }
                 }
                 CleanupEdgeProcessAndTempDir(edgeProc, tempDir);
+            }
+        }
+
+        static string TryGetCookieFromPageTarget(JavaScriptSerializer js, int port, ref int cmdId)
+        {
+            try
+            {
+                HttpResult r = RobloxHttp.Send("GET", "http://127.0.0.1:" + port + "/json/list", null, null, null, 1500);
+                if (r.StatusCode != 200 || string.IsNullOrEmpty(r.Body)) return null;
+                object parsed = js.DeserializeObject(r.Body);
+                IEnumerable list = parsed as IEnumerable;
+                if (list == null || parsed is string) return null;
+
+                string pageWsUrl = null;
+                foreach (object item in list)
+                {
+                    Dictionary<string, object> d = item as Dictionary<string, object>;
+                    if (d == null) continue;
+                    string type = d.ContainsKey("type") ? Convert.ToString(d["type"]) : "";
+                    string wsu = d.ContainsKey("webSocketDebuggerUrl") ? Convert.ToString(d["webSocketDebuggerUrl"]) : "";
+                    if (string.Equals(type, "page", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(wsu))
+                    {
+                        pageWsUrl = wsu;
+                        break;
+                    }
+                }
+                if (string.IsNullOrEmpty(pageWsUrl)) return null;
+
+                using (ClientWebSocket pageWs = new ClientWebSocket())
+                using (CancellationTokenSource cts = new CancellationTokenSource(3000))
+                {
+                    pageWs.ConnectAsync(new Uri(pageWsUrl), cts.Token).GetAwaiter().GetResult();
+                    string reply = SendCdpCommand(js, pageWs, cmdId++, "Network.getAllCookies", 3000);
+                    return ExtractRoblosecurity(js, reply);
+                }
+            }
+            catch
+            {
+                return null;
             }
         }
 
@@ -572,7 +922,7 @@ namespace RobloxMulti
             return r.StatusCode == 200;
         }
 
-        static string SendCdpCommand(ClientWebSocket ws, int id, string method, int timeoutMs)
+        internal static string SendCdpCommand(JavaScriptSerializer js, ClientWebSocket ws, int id, string method, int timeoutMs)
         {
             string payload = "{\"id\":" + id + ",\"method\":\"" + method + "\"}";
             byte[] outBytes = Encoding.UTF8.GetBytes(payload);
@@ -596,27 +946,44 @@ namespace RobloxMulti
                         while (!rec.EndOfMessage);
 
                         string msg = Encoding.UTF8.GetString(ms.ToArray());
-                        // Skip async CDP events if any arrive before our command response
-                        if (msg.IndexOf("\"id\":" + id, StringComparison.Ordinal) >= 0 ||
-                            msg.IndexOf("\"id\": " + id, StringComparison.Ordinal) >= 0)
-                        {
+                        if (MatchesCdpReplyId(js, msg, id))
                             return msg;
-                        }
                     }
                 }
             }
         }
 
-        static string ExtractRoblosecurity(JavaScriptSerializer js, string jsonReply)
+        internal static bool MatchesCdpReplyId(JavaScriptSerializer js, string msg, int expectedId)
+        {
+            if (string.IsNullOrEmpty(msg)) return false;
+            try
+            {
+                Dictionary<string, object> d = js.Deserialize<Dictionary<string, object>>(msg);
+                if (d != null && d.ContainsKey("id") && d["id"] != null)
+                {
+                    int gotId;
+                    if (int.TryParse(Convert.ToString(d["id"]), out gotId))
+                        return gotId == expectedId;
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        internal static string ExtractRoblosecurity(JavaScriptSerializer js, string jsonReply)
         {
             if (string.IsNullOrEmpty(jsonReply)) return null;
             try
             {
                 Dictionary<string, object> root = js.Deserialize<Dictionary<string, object>>(jsonReply);
-                if (root == null || !root.ContainsKey("result")) return null;
+                if (root == null || !root.ContainsKey("result") || root.ContainsKey("error")) return null;
                 Dictionary<string, object> result = root["result"] as Dictionary<string, object>;
                 if (result == null || !result.ContainsKey("cookies")) return null;
-                object[] cookies = result["cookies"] as object[];
+
+                // JavaScriptSerializer deserializes JSON arrays as System.Collections.ArrayList (not object[]).
+                object rawCookies = result["cookies"];
+                if (rawCookies == null || rawCookies is string) return null;
+                IEnumerable cookies = rawCookies as IEnumerable;
                 if (cookies == null) return null;
 
                 foreach (object item in cookies)

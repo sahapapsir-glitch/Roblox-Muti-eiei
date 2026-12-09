@@ -1,6 +1,7 @@
 // RobloxLauncher.cs - ตัวเปิดเกมหลายบัญชี (เซิฟปกติ / เซิฟ VIP) + Auto-Rejoin เมื่อหลุด
 // External APIs & official Roblox logs only. C# 5 compatible (.NET Framework 4.x csc.exe).
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -582,12 +583,27 @@ namespace RobloxMulti
                     null,
                     12000);
                 if (r.StatusCode != 200 || string.IsNullOrEmpty(r.Body)) return 0;
+                return ParseRootPlaceIdFromGamesJson(r.Body);
+            }
+            catch { }
+            return 0;
+        }
+
+        internal static long ParseRootPlaceIdFromGamesJson(string body)
+        {
+            if (string.IsNullOrEmpty(body)) return 0;
+            try
+            {
                 JavaScriptSerializer js = new JavaScriptSerializer();
-                Dictionary<string, object> root = js.Deserialize<Dictionary<string, object>>(r.Body);
-                object[] arr = root != null && root.ContainsKey("data") ? root["data"] as object[] : null;
-                if (arr != null && arr.Length > 0)
+                Dictionary<string, object> root = js.Deserialize<Dictionary<string, object>>(body);
+                if (root == null || !root.ContainsKey("data")) return 0;
+                object rawData = root["data"];
+                if (rawData == null || rawData is string) return 0;
+                IEnumerable items = rawData as IEnumerable;
+                if (items == null) return 0;
+                foreach (object first in items)
                 {
-                    Dictionary<string, object> item = arr[0] as Dictionary<string, object>;
+                    Dictionary<string, object> item = first as Dictionary<string, object>;
                     if (item != null) return ReadLong(item, "rootPlaceId");
                 }
             }
@@ -680,6 +696,36 @@ namespace RobloxMulti
         }
         public bool QueueActive { get { return queueActive; } }
         public string Status { get { return status; } }
+
+        public void GetAccountBadge(long userId, out string label, out int kind)
+        {
+            lock (sync)
+            {
+                foreach (TrackedSession s in sessions)
+                {
+                    if (s.Account != null && s.Account.UserId == userId)
+                    {
+                        if (s.Active && s.LaunchPending)
+                        {
+                            label = s.RejoinCount > 0 ? ("Rejoin #" + s.RejoinCount) : "รอคิว";
+                            kind = 2; // amber
+                            return;
+                        }
+                        if (s.Active)
+                        {
+                            label = s.Pid > 0 ? ("PID " + s.Pid) : "กำลังเล่น";
+                            kind = 1; // green
+                            return;
+                        }
+                        label = "หยุด/หลุด";
+                        kind = 3; // red
+                        return;
+                    }
+                }
+            }
+            label = "พร้อมเปิด";
+            kind = 0; // neutral
+        }
 
         public void Start() { worker.Start(); }
 

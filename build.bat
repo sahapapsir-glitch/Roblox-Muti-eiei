@@ -16,7 +16,7 @@ if not exist dist mkdir dist
   /out:dist\RobloxMulti.exe ^
   /reference:System.dll /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Xml.dll ^
   /reference:System.Net.Http.dll /reference:System.Security.dll /reference:System.Web.Extensions.dll ^
-  src\RobloxMulti.cs src\AntiAfk.cs src\ResourceSaver.cs src\RobloxAccounts.cs src\RobloxLauncher.cs
+  src\RobloxMulti.cs src\ModernUi.cs src\AntiAfk.cs src\ResourceSaver.cs src\RobloxAccounts.cs src\RobloxLauncher.cs
 if errorlevel 1 (
     echo [ERROR] Build failed
     exit /b 1
