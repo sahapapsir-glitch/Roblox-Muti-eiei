@@ -184,6 +184,8 @@ namespace RobloxMulti
         int uiTickCount;
         int cachedRobloxCount;
         int cachedVisibleWindows;
+        string lastSeenLauncherStatus;
+        bool showingSelectedAccountNote;
         Icon appIcon;
 
         public MainForm()
@@ -507,6 +509,7 @@ namespace RobloxMulti
             lstAccounts.Location = new Point(14, 78);
             lstAccounts.Size = new Size(526, 124);
             lstAccounts.ItemCheckToggled += OnAccountRowToggled;
+            lstAccounts.SelectedIndexChanged += delegate { OnAccountSelectionChanged(); };
             cardAccounts.Controls.Add(lstAccounts);
 
             cardLaunch = new DarkCard();
@@ -609,7 +612,12 @@ namespace RobloxMulti
             btnStopQueue.Text = "หยุดคิว / Rejoin";
             btnStopQueue.Location = new Point(386, 146);
             btnStopQueue.Size = new Size(154, 34);
-            btnStopQueue.Click += delegate { launcher.StopAllSessions(); UpdateLauncherUi(); };
+            btnStopQueue.Click += delegate
+            {
+                showingSelectedAccountNote = false;
+                launcher.StopAllSessions();
+                UpdateLauncherUi();
+            };
             cardLaunch.Controls.Add(btnStopQueue);
         }
 
@@ -1862,18 +1870,47 @@ namespace RobloxMulti
                 if (r != DialogResult.Yes) return;
             }
 
+            showingSelectedAccountNote = false;
             launcher.EnqueueLaunch(selected, spec);
             UpdateLauncherUi();
+        }
+
+        void OnAccountSelectionChanged()
+        {
+            if (launcher == null) return;
+            int idx = lstAccounts.SelectedIndex;
+            if (idx < 0 || idx >= accounts.Count) return;
+            RobloxAccount acc = accounts[idx];
+            string note = launcher.GetAccountNote(acc.UserId);
+            if (!string.IsNullOrEmpty(note))
+            {
+                showingSelectedAccountNote = true;
+                string line = acc.DisplayLabel() + ": " + note;
+                lblLaunchStatus.Text = line;
+                lblLaunchStatus.ForeColor = IsLauncherErrorText(line) ? DarkTheme.Danger : DarkTheme.Accent;
+            }
+        }
+
+        static bool IsLauncherErrorText(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return false;
+            return text.IndexOf("ไม่สำเร็จ") >= 0 || text.IndexOf("หมดอายุ") >= 0 ||
+                   text.IndexOf("Challenge") >= 0 || text.IndexOf("หยุด") >= 0 ||
+                   text.IndexOf("ไม่มีสิทธิ์") >= 0 || text.IndexOf("ถูกจำกัด") >= 0;
         }
 
         void UpdateLauncherUi()
         {
             if (launcher == null) return;
             string st = launcher.Status;
+            if (!string.Equals(st, lastSeenLauncherStatus, StringComparison.Ordinal))
+            {
+                lastSeenLauncherStatus = st;
+                showingSelectedAccountNote = false;
+            }
+            if (showingSelectedAccountNote) return;
             lblLaunchStatus.Text = st;
-            lblLaunchStatus.ForeColor = st.IndexOf("ไม่สำเร็จ") >= 0 || st.IndexOf("หมดอายุ") >= 0 ||
-                st.IndexOf("Challenge") >= 0 || st.IndexOf("หยุด") >= 0 || st.IndexOf("ไม่มีสิทธิ์") >= 0
-                ? DarkTheme.Danger : DarkTheme.Muted;
+            lblLaunchStatus.ForeColor = IsLauncherErrorText(st) ? DarkTheme.Danger : DarkTheme.Muted;
         }
 
         // ---------------------------- Tray, Resource & AFK UI ----------------------------

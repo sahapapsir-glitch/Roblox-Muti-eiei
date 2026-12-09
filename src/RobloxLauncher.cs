@@ -525,7 +525,7 @@ namespace RobloxMulti
                 "POST",
                 "https://auth.roblox.com/v1/authentication-ticket",
                 cookie,
-                null,
+                "{}",
                 headers,
                 15000);
 
@@ -725,6 +725,19 @@ namespace RobloxMulti
             }
             label = "พร้อมเปิด";
             kind = 0; // neutral
+        }
+
+        public string GetAccountNote(long userId)
+        {
+            lock (sync)
+            {
+                foreach (TrackedSession s in sessions)
+                {
+                    if (s.Account != null && s.Account.UserId == userId)
+                        return s.LastNote;
+                }
+            }
+            return null;
         }
 
         public void Start() { worker.Start(); }

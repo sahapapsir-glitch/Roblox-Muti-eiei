@@ -266,16 +266,18 @@ namespace RobloxMulti
                     }
                 }
 
-                if (string.Equals(method, "POST", StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(method, "POST", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(method, "PUT", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(method, "PATCH", StringComparison.OrdinalIgnoreCase))
                 {
+                    if (string.IsNullOrEmpty(req.ContentType))
+                        req.ContentType = "application/json";
                     if (jsonBody == null)
                     {
                         req.ContentLength = 0;
                     }
                     else
                     {
-                        if (string.IsNullOrEmpty(req.ContentType))
-                            req.ContentType = "application/json";
                         byte[] bytes = Encoding.UTF8.GetBytes(jsonBody);
                         req.ContentLength = bytes.Length;
                         using (Stream s = req.GetRequestStream())
