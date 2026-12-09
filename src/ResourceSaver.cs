@@ -213,7 +213,7 @@ namespace RobloxMulti
     internal sealed class ResourceSaverEngine : IDisposable
     {
         const string DefaultProcessName = "RobloxPlayerBeta";
-        const int AutoTrimIntervalSeconds = 30;
+        const int AutoTrimIntervalSeconds = 60;
         const int SoftCapCheckIntervalSeconds = 15;
         const ulong SoftCapMinBytes = 32UL * 1024UL * 1024UL;
 
@@ -226,7 +226,7 @@ namespace RobloxMulti
 
         // ---- settings read by worker (thread-safe volatile) ----
         volatile bool enabled = true;
-        volatile int ramMode = (int)RamMode.AutoTrim;
+        volatile int ramMode = (int)RamMode.Cap1536MB;
         volatile bool skipForegroundRam = true;
         volatile int cpuPriority = (int)CpuPriorityPreset.BelowNormal;
         volatile bool ecoQoS = true;
@@ -432,17 +432,23 @@ namespace RobloxMulti
                 lastMinimizedCount = 0;
             }
 
-            // 3) RAM Trim / Soft WorkingSet Cap (independent of Tab 3 Resource Saver toggle)
+            // 3) RAM Trim / Soft WorkingSet Cap (independent of Tab 3 Resource Saver toggle,
+            //    but paused within 10s before/during/after Anti-AFK nudges to prevent page-in stalls).
             int ramFailed = 0;
+            bool skipRamForAfk = antiAfk != null &&
+                (antiAfk.CycleRunning || antiAfk.NudgeImminent || (now - antiAfk.LastCycleEndUtc).TotalSeconds < 10.0);
             if (trimNowRequested)
             {
-                ramFailed = ExecuteManualTrim(procs, now);
-                // Re-read after manual trim for immediate UI update
-                procs = ReadProcessMemoryStats();
-                totalWs = 0; totalCommit = 0;
-                foreach (ProcMem pm in procs) { totalWs += pm.WorkingSet; totalCommit += pm.Commit; }
+                if (antiAfk == null || !antiAfk.CycleRunning)
+                {
+                    ramFailed = ExecuteManualTrim(procs, now);
+                    // Re-read after manual trim for immediate UI update
+                    procs = ReadProcessMemoryStats();
+                    totalWs = 0; totalCommit = 0;
+                    foreach (ProcMem pm in procs) { totalWs += pm.WorkingSet; totalCommit += pm.Commit; }
+                }
             }
-            else
+            else if (!skipRamForAfk)
             {
                 ramFailed = ApplyRamMode(procs, now);
             }
@@ -777,7 +783,7 @@ namespace RobloxMulti
         {
             switch (mode)
             {
-                case RamMode.AutoTrim: return "Auto Trim พื้นหลังทุก ~30 วินาที";
+                case RamMode.AutoTrim: return "Auto Trim พื้นหลังทุก ~60 วินาที";
                 case RamMode.Cap512MB: return "จำกัดแบบยืดหยุ่น ~512 MB / จอ";
                 case RamMode.Cap1024MB: return "จำกัดแบบยืดหยุ่น ~1 GB / จอ";
                 case RamMode.Cap1536MB: return "จำกัดแบบยืดหยุ่น ~1.5 GB / จอ";

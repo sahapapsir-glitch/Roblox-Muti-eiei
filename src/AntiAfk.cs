@@ -60,6 +60,8 @@ namespace RobloxMulti
         public const uint KEYEVENTF_EXTENDEDKEY = 0x0001, KEYEVENTF_KEYUP = 0x0002;
         public const uint MOUSEEVENTF_MOVE = 0x0001;
         public const int SW_SHOWMINNOACTIVE = 7, SW_RESTORE = 9;
+        public static readonly IntPtr HWND_BOTTOM = new IntPtr(1);
+        public const uint SWP_NOSIZE = 0x0001, SWP_NOMOVE = 0x0002, SWP_NOACTIVATE = 0x0010, SWP_ASYNCWINDOWPOS = 0x4000;
         public const int GWL_EXSTYLE = -20;
         public const int WS_EX_LAYERED = 0x00080000;
         public const uint LWA_ALPHA = 0x2;
@@ -81,6 +83,7 @@ namespace RobloxMulti
         [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
         [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr hWnd);
         [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int cmd);
+        [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
         [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool attach);
         [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
         [DllImport("user32.dll", SetLastError = true)] public static extern uint SendInput(uint n, INPUT[] inputs, int cbSize);
@@ -124,6 +127,7 @@ namespace RobloxMulti
         volatile bool keepAwake = true;
         volatile bool nudgeNowRequested;
         volatile bool cycleRunning;
+        volatile bool nudgeImminent;
         volatile string status = "กำลังเริ่ม...";
 
         readonly Thread worker;
@@ -156,6 +160,7 @@ namespace RobloxMulti
         public bool IncludeMinimized { get { return includeMinimized; } set { includeMinimized = value; wakeEvent.Set(); } }
         public bool KeepAwake { get { return keepAwake; } set { keepAwake = value; wakeEvent.Set(); } }
         public bool CycleRunning { get { return cycleRunning; } }
+        public bool NudgeImminent { get { return nudgeImminent || cycleRunning; } }
         public DateTime LastCycleEndUtc
         {
             get
@@ -220,6 +225,7 @@ namespace RobloxMulti
 
             if (!on && !manual)
             {
+                nudgeImminent = false;
                 SetAwake(false);
                 status = "ปิดอยู่ (Anti-AFK disabled)";
                 return;
@@ -238,6 +244,7 @@ namespace RobloxMulti
 
             if (wins.Count == 0)
             {
+                nudgeImminent = false;
                 nudgeNowRequested = false;
                 status = "ไม่พบหน้าต่าง Roblox" + (lastCycleText != null ? "\n" + lastCycleText : "");
                 return;
@@ -276,6 +283,7 @@ namespace RobloxMulti
                 }
             }
             string skipText = skippedMin > 0 ? " (ข้ามที่ย่ออยู่ " + skippedMin + ")" : "";
+            nudgeImminent = due.Count > 0 || (nextIn != TimeSpan.MaxValue && nextIn.TotalSeconds <= 10.0);
 
             bool anyElevated = false;
             if (!selfElevated)
@@ -366,24 +374,31 @@ namespace RobloxMulti
                         continue; // UIPI would silently drop our input
                     }
 
-                    if (Native.IsIconic(h))
+                    bool wasMinimized = Native.IsIconic(h);
+                    if (wasMinimized)
                     {
                         HiddenWindow hw = MakeInvisible(h);
                         hidden.Add(hw);
                         Native.ShowWindow(h, Native.SW_RESTORE);
-                        Thread.Sleep(60);
+                        Thread.Sleep(120);
                     }
 
                     bool success = false;
                     if (ForceForeground(h))
                     {
-                        Thread.Sleep(130); // let Roblox notice it has focus
+                        if (wasMinimized)
+                        {
+                            // Keep invisible restored window tucked behind other windows while holding keyboard focus.
+                            Native.SetWindowPos(h, Native.HWND_BOTTOM, 0, 0, 0, 0,
+                                Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE | Native.SWP_ASYNCWINDOWPOS);
+                        }
+                        Thread.Sleep(180); // let Roblox page-in, pump messages, and recognize focus
                         if (Native.GetForegroundWindow() == h)
                             success = SendNudge(h);
                     }
                     if (success) { ok++; lastActivity[h] = DateTime.Now; }
                     else fail++;
-                    Thread.Sleep(100);
+                    Thread.Sleep(150);
                 }
             }
             finally
@@ -428,7 +443,7 @@ namespace RobloxMulti
         bool SendNudge(IntPtr h)
         {
             if (!TapKey(VK_RIGHT, h)) return false;
-            Thread.Sleep(40);
+            Thread.Sleep(50);
             TapKey(VK_LEFT, h); // turn the camera back (best effort)
             return true;
         }
@@ -438,7 +453,7 @@ namespace RobloxMulti
             if (Native.GetForegroundWindow() != target) return false; // never type into another app
             ushort scan = (ushort)Native.MapVirtualKey(vk, 0);
             bool down = SendKey(vk, scan, Native.KEYEVENTF_EXTENDEDKEY);
-            Thread.Sleep(55);
+            Thread.Sleep(65);
             SendKey(vk, scan, Native.KEYEVENTF_EXTENDEDKEY | Native.KEYEVENTF_KEYUP); // always release
             return down;
         }

@@ -15,7 +15,8 @@ if not exist dist mkdir dist
 "%CSC%" /nologo /target:winexe /optimize+ /codepage:65001 /platform:anycpu ^
   /out:dist\RobloxMulti.exe ^
   /reference:System.dll /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Xml.dll ^
-  src\RobloxMulti.cs src\AntiAfk.cs src\ResourceSaver.cs
+  /reference:System.Net.Http.dll /reference:System.Security.dll /reference:System.Web.Extensions.dll ^
+  src\RobloxMulti.cs src\AntiAfk.cs src\ResourceSaver.cs src\RobloxAccounts.cs src\RobloxLauncher.cs
 if errorlevel 1 (
     echo [ERROR] Build failed
     exit /b 1
