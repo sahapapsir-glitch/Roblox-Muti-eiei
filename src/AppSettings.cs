@@ -92,6 +92,14 @@ namespace RobloxMulti
         /// <summary>Automatically sync changes with Cloud Vault when logged in.</summary>
         public bool CloudAutoSync { get; set; }
 
+        // ---------------------------- Freeze Detector & Account Filter (v1.7) ----------------------------
+        /// <summary>Detect hung/not-responding Roblox windows and auto-restart them (never stores webhook secrets).</summary>
+        public bool FreezeDetectEnabled { get; set; }
+        /// <summary>Consecutive hung seconds before restarting a frozen Roblox window (clamped 15..300).</summary>
+        public int FreezeThresholdSeconds { get; set; }
+        /// <summary>Last selected account group/tag filter on Page 1 (empty = all accounts).</summary>
+        public string LastAccountTagFilter { get; set; }
+
         public AppSettings()
         {
             Version = CurrentVersion;
@@ -134,6 +142,10 @@ namespace RobloxMulti
 
             CloudServerUrl = "";
             CloudAutoSync = true;
+
+            FreezeDetectEnabled = true;
+            FreezeThresholdSeconds = 45;
+            LastAccountTagFilter = "";
         }
 
         // =====================================================================
@@ -443,12 +455,14 @@ namespace RobloxMulti
             LaunchDelaySeconds = Clamp(LaunchDelaySeconds, 3, 30, 7);
             ArrangeColumns = Clamp(ArrangeColumns, 0, 16, 0);
             ArrangeMonitorIndex = Clamp(ArrangeMonitorIndex, 0, 16, 0);
+            FreezeThresholdSeconds = Clamp(FreezeThresholdSeconds, 15, 300, 45);
 
             LastGameInput = CleanString(LastGameInput);
             LastJobId = CleanString(LastJobId);
             LastVipLink = CleanString(LastVipLink);
             LastVipLinkCode = CleanString(LastVipLinkCode);
             CloudServerUrl = CleanString(CloudServerUrl).TrimEnd('/');
+            LastAccountTagFilter = CleanString(LastAccountTagFilter);
             if (SelectedAccountIds == null) SelectedAccountIds = new List<long>();
             if (SelectedAccountIds.Count > 0) HasSelectedAccountIds = true;
         }
@@ -484,6 +498,9 @@ namespace RobloxMulti
             d["renameWindowsToAccount"] = RenameWindowsToAccount;
             d["autoArrangeAfterLaunch"] = AutoArrangeAfterLaunch;
             d["startMinimizedToTray"] = StartMinimizedToTray;
+            d["freezeDetectEnabled"] = FreezeDetectEnabled;
+            d["freezeThresholdSeconds"] = FreezeThresholdSeconds;
+            d["lastAccountTagFilter"] = LastAccountTagFilter ?? "";
             return d;
         }
 
@@ -506,7 +523,8 @@ namespace RobloxMulti
                 "ResourceSaverEnabled", "CpuPriority", "EcoQoS", "Affinity", "AutoMinimizeSeconds", "BoostActiveWindow",
                 "LaunchVipMode", "LastGameInput", "LastJobId", "LastVipLink", "LastVipLinkCode",
                 "LaunchDelaySeconds", "AutoRejoin", "HasSelectedAccountIds", "SelectedAccountIds",
-                "ArrangeColumns", "RenameWindowsToAccount", "AutoArrangeAfterLaunch", "StartMinimizedToTray"
+                "ArrangeColumns", "RenameWindowsToAccount", "AutoArrangeAfterLaunch", "StartMinimizedToTray",
+                "FreezeDetectEnabled", "FreezeThresholdSeconds", "LastAccountTagFilter"
             };
 
             Dictionary<string, object> mapped = new Dictionary<string, object>();

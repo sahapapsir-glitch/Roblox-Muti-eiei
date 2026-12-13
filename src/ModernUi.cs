@@ -408,7 +408,13 @@ namespace RobloxMulti
 
     internal sealed class DarkTextBox : Panel
     {
+        const int EM_SETCUEBANNER = 0x1501;
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, string lParam);
+
         readonly TextBox inner;
+        string placeholderText = "";
 
         public DarkTextBox()
         {
@@ -425,6 +431,7 @@ namespace RobloxMulti
             inner.GotFocus += delegate { Invalidate(); };
             inner.LostFocus += delegate { Invalidate(); };
             inner.TextChanged += delegate { OnTextChanged(EventArgs.Empty); };
+            inner.HandleCreated += delegate { ApplyPlaceholder(); };
             Controls.Add(inner);
 
             SetStyle(
@@ -441,6 +448,16 @@ namespace RobloxMulti
             set { inner.Text = value ?? ""; }
         }
 
+        public string PlaceholderText
+        {
+            get { return placeholderText; }
+            set
+            {
+                placeholderText = value ?? "";
+                ApplyPlaceholder();
+            }
+        }
+
         public bool UseSystemPasswordChar
         {
             get { return inner.UseSystemPasswordChar; }
@@ -448,6 +465,16 @@ namespace RobloxMulti
         }
 
         public TextBox InnerTextBox { get { return inner; } }
+
+        void ApplyPlaceholder()
+        {
+            try
+            {
+                if (inner != null && inner.IsHandleCreated)
+                    SendMessage(inner.Handle, EM_SETCUEBANNER, (IntPtr)1, placeholderText);
+            }
+            catch { }
+        }
 
         protected override void OnPaint(PaintEventArgs e)
         {
@@ -469,6 +496,7 @@ namespace RobloxMulti
         public RobloxAccount Account;
         public string BadgeText;
         public int BadgeKind; // 0=neutral, 1=green, 2=amber, 3=red
+        public string MetaText; // e.g. "420 MB • 12m"
     }
 
     internal sealed class DarkAccountListBox : ListBox
@@ -534,7 +562,7 @@ namespace RobloxMulti
             }
 
             // Status pill on the right
-            int pillW = 86;
+            int pillW = 92;
             Rectangle pill = new Rectangle(cardRect.Right - pillW - 8, cardRect.Y + (cardRect.Height - 22) / 2, pillW, 22);
             Color pillBg = DarkTheme.SoftNeutralBg;
             Color pillFg = DarkTheme.Muted;
@@ -546,15 +574,38 @@ namespace RobloxMulti
             using (SolidBrush pb = new SolidBrush(pillBg))
                 e.Graphics.FillPath(pb, pp);
 
-            using (Font pillFont = new Font(Font.FontFamily, 8.5f, FontStyle.Bold))
+            using (Font pillFont = new Font(Font.FontFamily, 8.3f, FontStyle.Bold))
             {
                 TextRenderer.DrawText(e.Graphics, row.BadgeText ?? "พร้อมเปิด", pillFont, pill, pillFg,
                     TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
             }
 
+            int rightEdge = pill.Left - 8;
+            if (!string.IsNullOrEmpty(row.MetaText))
+            {
+                using (Font metaFont = new Font(Font.FontFamily, 8.2f))
+                {
+                    Size measured = TextRenderer.MeasureText(e.Graphics, row.MetaText, metaFont,
+                        new Size(140, cardRect.Height), TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
+                    int metaW = Math.Min(138, Math.Max(40, measured.Width + 2));
+                    int metaX = Math.Max(chk.Right + 110, pill.Left - metaW - 8);
+                    metaW = Math.Max(0, pill.Left - metaX - 8);
+                    if (metaW >= 32)
+                    {
+                        Rectangle metaRect = new Rectangle(metaX, cardRect.Y, metaW, cardRect.Height);
+                        Color metaColor = row.BadgeKind == 3
+                            ? DarkTheme.Danger
+                            : (row.BadgeKind == 2 ? DarkTheme.Warning : DarkTheme.Muted);
+                        TextRenderer.DrawText(e.Graphics, row.MetaText, metaFont, metaRect, metaColor,
+                            TextFormatFlags.VerticalCenter | TextFormatFlags.Right | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                        rightEdge = metaRect.Left - 8;
+                    }
+                }
+            }
+
             // Account label
             int textX = chk.Right + 10;
-            int textW = Math.Max(20, pill.Left - textX - 8);
+            int textW = Math.Max(20, rightEdge - textX);
             Rectangle textRect = new Rectangle(textX, cardRect.Y, textW, cardRect.Height);
             TextRenderer.DrawText(e.Graphics, row.Account.DisplayLabel(), Font, textRect, DarkTheme.Text,
                 TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
@@ -569,6 +620,10 @@ namespace RobloxMulti
                 SelectedIndex = idx;
                 if (e.Button == MouseButtons.Left && ItemCheckToggled != null)
                     ItemCheckToggled(idx);
+            }
+            else if (e.Button == MouseButtons.Right)
+            {
+                SelectedIndex = -1;
             }
         }
 
