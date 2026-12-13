@@ -91,11 +91,16 @@
 | จัดเรียงหน้าต่าง (Grid) / เรียงซ้อน (Cascade) / กู้คืนทั้งหมด | จัดเรียงหรือกู้คืนหน้าต่าง Roblox ทั้งหมดทันทีโดยไม่แย่งโฟกัส (เรียกใช้จากเมนูถาดระบบได้ด้วย) |
 | เปิดพร้อม Windows | เพิ่ม/ลบ รายการเริ่มต้นใน `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` พร้อมพารามิเตอร์ `--tray` |
 | เริ่มแบบซ่อนในถาดระบบ | เมื่อเปิดโปรแกรมจะซ่อนไปที่ถาดระบบทันทีโดยไม่เด้งหน้าต่างขึ้นมาบัง |
+| อัปเดตเป็นเวอร์ชันล่าสุด | ตรวจสอบเวอร์ชันล่าสุดจาก GitHub (รองรับทั้ง GitHub Releases และ branch `main`) แล้วดาวน์โหลดและอัปเดตตัวเองอัตโนมัติในคลิกเดียว (กดได้ทั้งจากปุ่มในแถบซ้าย, หน้าตั้งค่า และเมนูถาดระบบ) |
 
 หน้าต่างจะแสดงจำนวน Roblox ที่เปิดอยู่ (อัปเดตทุก ~2 วินาที) พร้อมสถานะตัวเปิดเกม, Anti-AFK, ปริมาณ RAM จริง/Commit และสถานะประหยัดทรัพยากร (อัปเดตทุก ~1 วินาที)
 
-## เกมโปรด (Presets), จัดเรียงหน้าต่าง & การเก็บตั้งค่า (v1.5.0)
+## เกมโปรด (Presets), จัดเรียงหน้าต่าง, อัปเดตในแอป & การเก็บตั้งค่า (v1.5.0)
 
+- **อัปเดตเป็นเวอร์ชันล่าสุดในคลิกเดียว**:
+  - ตรวจสอบเวอร์ชันใหม่อัตโนมัติแบบเงียบเมื่อเปิดโปรแกรม (หากมีเวอร์ชันใหม่ ปุ่ม **"อัปเดต vX.Y.Z!"** ในแถบซ้ายจะเปลี่ยนเป็นสีเด่น)
+  - หากเปิดโปรแกรมจากโฟลเดอร์โปรเจกต์ (เช่น `D:\Roblox-Muti-eiei-main\dist\RobloxMulti.exe`) ระบบจะอัปเดตไฟล์ให้ครบทั้ง `src\`, `build.bat`, `README.md` และ `dist\RobloxMulti.exe` พร้อมคอมไพล์ใหม่ด้วย `csc.exe` บนเครื่องให้โดยอัตโนมัติ (หากวางเป็นไฟล์ `.exe` เดี่ยว ๆ ก็อัปเดตเฉพาะ `.exe` ให้เช่นกัน)
+  - ไม่กระทบข้อมูลบัญชี (`accounts.dat`), การตั้งค่า (`settings.json`) หรือ Preset (`presets.json`) ที่เก็บไว้ใน `%LocalAppData%\RobloxMulti`
 - **ไฟล์ข้อมูลทั้งหมด (ไม่เก็บ Cookie ใน JSON)**:
   - `%LocalAppData%\RobloxMulti\accounts.dat`: บัญชีและ `.ROBLOSECURITY` เข้ารหัสด้วย Windows DPAPI เท่านั้น
   - `%LocalAppData%\RobloxMulti\settings.json`: การตั้งค่าทุกหน้า (บันทึกแบบหน่วงเวลา ~800ms + เขียนแบบ atomic; หากไฟล์เสียหายจะสำรอง `.corrupt` และใช้ค่าเริ่มต้นให้อัตโนมัติ)
@@ -156,4 +161,4 @@ Roblox ป้องกันการเปิดซ้ำด้วย named ker
 build.bat
 ```
 
-ผลลัพธ์: `dist\RobloxMulti.exe` (ซอร์สโค้ดอยู่ที่ `src\RobloxMulti.cs`, `src\ModernUi.cs`, `src\AntiAfk.cs`, `src\ResourceSaver.cs`, `src\RobloxAccounts.cs`, `src\RobloxLauncher.cs`, `src\AppSettings.cs`, `src\GamePresets.cs` และ `src\WindowArranger.cs`)
+ผลลัพธ์: `dist\RobloxMulti.exe` (ซอร์สโค้ดอยู่ที่ `src\RobloxMulti.cs`, `src\ModernUi.cs`, `src\AntiAfk.cs`, `src\ResourceSaver.cs`, `src\RobloxAccounts.cs`, `src\RobloxLauncher.cs`, `src\AppSettings.cs`, `src\GamePresets.cs`, `src\WindowArranger.cs` และ `src\AppUpdater.cs`)

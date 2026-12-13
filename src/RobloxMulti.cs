@@ -111,6 +111,7 @@ namespace RobloxMulti
         SidebarButton navRam;
         SidebarButton navResource;
         SidebarButton navWindowSettings;
+        DarkButton btnSidebarUpdate;
         Label lblSidebarHint;
 
         DarkCard cardInstanceStatus;
@@ -215,6 +216,8 @@ namespace RobloxMulti
         Label lblAppSettingsTitle;
         CheckBox chkStartWithWindows;
         CheckBox chkStartMinimizedToTray;
+        DarkButton btnCheckUpdate;
+        Label lblUpdateStatus;
         Label lblSettingsNote;
 
         ToolTip tip;
@@ -225,6 +228,7 @@ namespace RobloxMulti
         ToolStripMenuItem trayNudgeNow;
         ToolStripMenuItem trayResourceToggle;
         ToolStripMenuItem trayTrimRamNow;
+        ToolStripMenuItem trayCheckUpdate;
         System.Windows.Forms.Timer timer;
 
         bool suppressInitialShow;
@@ -235,6 +239,8 @@ namespace RobloxMulti
         bool autoArrangePending;
         List<int> autoArrangeTargetPids;
         DateTime autoArrangeDeadlineUtc;
+        bool updateBusy;
+        UpdateCheckResult lastUpdateResult;
         bool reallyExit;
         bool balloonShown;
         bool syncingAfkToggle;
@@ -526,6 +532,16 @@ namespace RobloxMulti
             navRam = MakeNavButton("ปรับแรม (RAM)", "▤", 112, 2);
             navResource = MakeNavButton("ประหยัด PC", "⚡", 160, 3);
             navWindowSettings = MakeNavButton("จัดหน้าต่าง / ตั้งค่า", "▦", 208, 4);
+
+            btnSidebarUpdate = new DarkButton();
+            btnSidebarUpdate.Kind = DarkButtonKind.Secondary;
+            btnSidebarUpdate.Text = "อัปเดตเวอร์ชัน";
+            btnSidebarUpdate.Location = new Point(14, 412);
+            btnSidebarUpdate.Size = new Size(160, 34);
+            btnSidebarUpdate.Font = new Font("Leelawadee UI", 9f, FontStyle.Bold);
+            btnSidebarUpdate.Click += delegate { OnCheckUpdateClick(); };
+            tip.SetToolTip(btnSidebarUpdate, "ตรวจสอบและอัปเดต RobloxMulti เป็นเวอร์ชันล่าสุดจาก GitHub");
+            pnlSidebar.Controls.Add(btnSidebarUpdate);
 
             lblSidebarHint = new Label();
             lblSidebarHint.Location = new Point(14, 456);
@@ -1304,7 +1320,7 @@ namespace RobloxMulti
         {
             cardWindows = new DarkCard();
             cardWindows.Location = new Point(0, 0);
-            cardWindows.Size = new Size(564, 254);
+            cardWindows.Size = new Size(564, 238);
             pageWindowSettings.Controls.Add(cardWindows);
 
             lblWindowsTitle = new Label();
@@ -1405,8 +1421,8 @@ namespace RobloxMulti
             btnArrangeGrid = new DarkButton();
             btnArrangeGrid.Kind = DarkButtonKind.Primary;
             btnArrangeGrid.Text = "จัดเรียงหน้าต่าง (Grid)";
-            btnArrangeGrid.Location = new Point(14, 152);
-            btnArrangeGrid.Size = new Size(244, 36);
+            btnArrangeGrid.Location = new Point(14, 150);
+            btnArrangeGrid.Size = new Size(244, 34);
             btnArrangeGrid.Font = new Font("Leelawadee UI", 9.6f, FontStyle.Bold);
             btnArrangeGrid.Click += delegate { OnArrangeGridClick(); };
             tip.SetToolTip(btnArrangeGrid, "จัดเรียงหน้าต่าง Roblox ทุกหน้าต่างเป็นตารางบนจอภาพที่เลือก (ไม่แย่งโฟกัส)");
@@ -1415,43 +1431,43 @@ namespace RobloxMulti
             btnArrangeCascade = new DarkButton();
             btnArrangeCascade.Kind = DarkButtonKind.Secondary;
             btnArrangeCascade.Text = "เรียงซ้อน (Cascade)";
-            btnArrangeCascade.Location = new Point(266, 152);
-            btnArrangeCascade.Size = new Size(140, 36);
+            btnArrangeCascade.Location = new Point(266, 150);
+            btnArrangeCascade.Size = new Size(140, 34);
             btnArrangeCascade.Click += delegate { OnArrangeCascadeClick(); };
             cardWindows.Controls.Add(btnArrangeCascade);
 
             btnRestoreAll = new DarkButton();
             btnRestoreAll.Kind = DarkButtonKind.Secondary;
             btnRestoreAll.Text = "กู้คืนทั้งหมด";
-            btnRestoreAll.Location = new Point(414, 152);
-            btnRestoreAll.Size = new Size(136, 36);
+            btnRestoreAll.Location = new Point(414, 150);
+            btnRestoreAll.Size = new Size(136, 34);
             btnRestoreAll.Click += delegate { OnRestoreAllWindowsClick(); };
             cardWindows.Controls.Add(btnRestoreAll);
 
             lblWindowsStatus = new Label();
-            lblWindowsStatus.Location = new Point(14, 198);
-            lblWindowsStatus.Size = new Size(536, 44);
+            lblWindowsStatus.Location = new Point(14, 192);
+            lblWindowsStatus.Size = new Size(536, 36);
             lblWindowsStatus.Font = new Font("Leelawadee UI", 8.8f);
             lblWindowsStatus.ForeColor = DarkTheme.Muted;
             lblWindowsStatus.Text = "พร้อมจัดเรียงหน้าต่าง Roblox — สามารถเรียกใช้งานได้จากปุ่มด้านบนหรือเมนูคลิกขวาในถาดระบบ";
             cardWindows.Controls.Add(lblWindowsStatus);
 
             cardAppSettings = new DarkCard();
-            cardAppSettings.Location = new Point(0, 266);
-            cardAppSettings.Size = new Size(564, 190);
+            cardAppSettings.Location = new Point(0, 248);
+            cardAppSettings.Size = new Size(564, 208);
             pageWindowSettings.Controls.Add(cardAppSettings);
 
             lblAppSettingsTitle = new Label();
-            lblAppSettingsTitle.Text = "ตั้งค่าโปรแกรม & การเริ่มต้น";
-            lblAppSettingsTitle.Location = new Point(14, 12);
-            lblAppSettingsTitle.Size = new Size(380, 22);
+            lblAppSettingsTitle.Text = "ตั้งค่าโปรแกรม, การเริ่มต้น & อัปเดตเวอร์ชัน";
+            lblAppSettingsTitle.Location = new Point(14, 10);
+            lblAppSettingsTitle.Size = new Size(420, 22);
             lblAppSettingsTitle.Font = new Font("Leelawadee UI", 10.5f, FontStyle.Bold);
             lblAppSettingsTitle.ForeColor = DarkTheme.Text;
             cardAppSettings.Controls.Add(lblAppSettingsTitle);
 
             chkStartWithWindows = new CheckBox();
             chkStartWithWindows.Text = "เปิดพร้อม Windows (รันอัตโนมัติแบบซ่อนในถาดระบบ)";
-            chkStartWithWindows.Location = new Point(14, 46);
+            chkStartWithWindows.Location = new Point(14, 40);
             chkStartWithWindows.AutoSize = true;
             chkStartWithWindows.BackColor = DarkTheme.CardBg;
             chkStartWithWindows.ForeColor = DarkTheme.Text;
@@ -1477,7 +1493,7 @@ namespace RobloxMulti
 
             chkStartMinimizedToTray = new CheckBox();
             chkStartMinimizedToTray.Text = "เริ่มแบบซ่อนในถาดระบบ (Start Minimized to Tray)";
-            chkStartMinimizedToTray.Location = new Point(14, 78);
+            chkStartMinimizedToTray.Location = new Point(14, 68);
             chkStartMinimizedToTray.AutoSize = true;
             chkStartMinimizedToTray.BackColor = DarkTheme.CardBg;
             chkStartMinimizedToTray.ForeColor = DarkTheme.Text;
@@ -1490,13 +1506,31 @@ namespace RobloxMulti
             };
             cardAppSettings.Controls.Add(chkStartMinimizedToTray);
 
+            btnCheckUpdate = new DarkButton();
+            btnCheckUpdate.Kind = DarkButtonKind.Secondary;
+            btnCheckUpdate.Text = "อัปเดตเป็นเวอร์ชันล่าสุด";
+            btnCheckUpdate.Location = new Point(14, 98);
+            btnCheckUpdate.Size = new Size(206, 34);
+            btnCheckUpdate.Font = new Font("Leelawadee UI", 9.2f, FontStyle.Bold);
+            btnCheckUpdate.Click += delegate { OnCheckUpdateClick(); };
+            tip.SetToolTip(btnCheckUpdate, "เช็กเวอร์ชันล่าสุดจาก GitHub และอัปเดตโปรแกรม (หรือโฟลเดอร์โปรเจกต์) อัตโนมัติ");
+            cardAppSettings.Controls.Add(btnCheckUpdate);
+
+            lblUpdateStatus = new Label();
+            lblUpdateStatus.Location = new Point(230, 98);
+            lblUpdateStatus.Size = new Size(320, 36);
+            lblUpdateStatus.Font = new Font("Leelawadee UI", 8.6f);
+            lblUpdateStatus.ForeColor = DarkTheme.Muted;
+            lblUpdateStatus.Text = "เวอร์ชันปัจจุบัน: " + AppUpdater.FormatVersion(AppUpdater.GetCurrentVersion()) + "\nกดปุ่มเพื่อตรวจสอบและอัปเดตจาก GitHub";
+            cardAppSettings.Controls.Add(lblUpdateStatus);
+
             lblSettingsNote = new Label();
-            lblSettingsNote.Location = new Point(14, 112);
-            lblSettingsNote.Size = new Size(536, 66);
-            lblSettingsNote.Font = new Font("Leelawadee UI", 8.6f);
+            lblSettingsNote.Location = new Point(14, 140);
+            lblSettingsNote.Size = new Size(536, 58);
+            lblSettingsNote.Font = new Font("Leelawadee UI", 8.5f);
             lblSettingsNote.ForeColor = DarkTheme.Muted;
-            lblSettingsNote.Text = "การตั้งค่าทั้งหมดจะถูกบันทึกอัตโนมัติลงใน %LocalAppData%\\RobloxMulti\\settings.json\n" +
-                                   "• ไม่มีการบันทึก Cookie ลงในไฟล์ตั้งค่าหรือ Preset (Cookie เข้ารหัส DPAPI แยกต่างหาก)\n" +
+            lblSettingsNote.Text = "การตั้งค่าทั้งหมดบันทึกอัตโนมัติที่ %LocalAppData%\\RobloxMulti\\settings.json (ไม่เก็บ Cookie)\n" +
+                                   "• เมื่อกดอัปเดต บัญชี/การตั้งค่า/Preset เดิมจะไม่หาย และหากเปิดจากโฟลเดอร์โปรเจกต์จะอัปเดตไฟล์ให้ครบทั้งชุด\n" +
                                    "• รองรับอาร์กิวเมนต์ --tray สำหรับเปิดโปรแกรมแบบซ่อนในถาดระบบทันที";
             cardAppSettings.Controls.Add(lblSettingsNote);
         }
@@ -1582,6 +1616,19 @@ namespace RobloxMulti
 
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("ปิด Roblox ทั้งหมด (Close all Roblox)", null, delegate { KillAllRoblox(true); });
+            trayCheckUpdate = new ToolStripMenuItem("อัปเดตเป็นเวอร์ชันล่าสุด");
+            trayCheckUpdate.Click += delegate
+            {
+                if (IsHandleCreated && !IsDisposed)
+                {
+                    BeginInvoke(new MethodInvoker(delegate { OnCheckUpdateClick(); }));
+                }
+                else
+                {
+                    OnCheckUpdateClick();
+                }
+            };
+            menu.Items.Add(trayCheckUpdate);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("ออก (Exit)", null, delegate { ExitApp(); });
 
@@ -2113,6 +2160,269 @@ namespace RobloxMulti
             launcher.Start();
             UpdateUi(true);
             timer.Start();
+            StartSilentUpdateCheck();
+        }
+
+        void SafeUiInvoke(MethodInvoker action)
+        {
+            if (action == null || IsDisposed || !IsHandleCreated) return;
+            try
+            {
+                if (InvokeRequired) BeginInvoke(action);
+                else action();
+            }
+            catch { }
+        }
+
+        void StartSilentUpdateCheck()
+        {
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                try
+                {
+                    Thread.Sleep(2500);
+                    UpdateCheckResult res = AppUpdater.CheckForUpdate();
+                    SafeUiInvoke(delegate
+                    {
+                        if (updateBusy || IsDisposed) return;
+                        if (res != null && res.Success)
+                        {
+                            lastUpdateResult = res;
+                            ApplyUpdateResultToUi(res);
+                        }
+                    });
+                }
+                catch { }
+            });
+        }
+
+        void ApplyUpdateResultToUi(UpdateCheckResult res)
+        {
+            if (res == null || !res.Success) return;
+            string curVer = AppUpdater.FormatVersion(res.CurrentVersion);
+            string latVer = AppUpdater.FormatVersion(res.LatestVersion);
+
+            if (res.HasUpdate)
+            {
+                if (btnSidebarUpdate != null)
+                {
+                    btnSidebarUpdate.Kind = DarkButtonKind.Primary;
+                    btnSidebarUpdate.Text = "อัปเดต " + latVer + "!";
+                    btnSidebarUpdate.Invalidate();
+                }
+                if (btnCheckUpdate != null)
+                {
+                    btnCheckUpdate.Kind = DarkButtonKind.Primary;
+                    btnCheckUpdate.Text = "อัปเดตเป็น " + latVer;
+                    btnCheckUpdate.Invalidate();
+                }
+                if (lblUpdateStatus != null)
+                {
+                    lblUpdateStatus.ForeColor = DarkTheme.Accent;
+                    lblUpdateStatus.Text = "พบเวอร์ชันใหม่ " + latVer + " (ปัจจุบัน " + curVer + ")\nแหล่งข้อมูล: " + res.SourceKind + " • กดปุ่มเพื่ออัปเดตทันที";
+                }
+                if (trayCheckUpdate != null)
+                {
+                    trayCheckUpdate.Text = "อัปเดตเป็น " + latVer + " (เวอร์ชันใหม่!)";
+                }
+            }
+            else
+            {
+                if (btnSidebarUpdate != null)
+                {
+                    btnSidebarUpdate.Kind = DarkButtonKind.Secondary;
+                    btnSidebarUpdate.Text = "อัปเดตเวอร์ชัน";
+                    btnSidebarUpdate.Invalidate();
+                }
+                if (btnCheckUpdate != null)
+                {
+                    btnCheckUpdate.Kind = DarkButtonKind.Secondary;
+                    btnCheckUpdate.Text = "อัปเดตเป็นเวอร์ชันล่าสุด";
+                    btnCheckUpdate.Invalidate();
+                }
+                if (lblUpdateStatus != null)
+                {
+                    lblUpdateStatus.ForeColor = DarkTheme.Success;
+                    lblUpdateStatus.Text = "เป็นเวอร์ชันล่าสุดแล้ว (" + curVer + ")\n" + res.SourceKind + ": " + res.TagOrCommit;
+                }
+                if (trayCheckUpdate != null)
+                {
+                    trayCheckUpdate.Text = "อัปเดตเป็นเวอร์ชันล่าสุด";
+                }
+            }
+        }
+
+        void SetUpdateUiBusy(bool busy, string statusText)
+        {
+            updateBusy = busy;
+            if (btnSidebarUpdate != null)
+            {
+                btnSidebarUpdate.Enabled = !busy;
+                if (busy) btnSidebarUpdate.Text = "กำลังอัปเดต...";
+            }
+            if (btnCheckUpdate != null)
+            {
+                btnCheckUpdate.Enabled = !busy;
+                if (busy) btnCheckUpdate.Text = "กำลังดำเนินการ...";
+            }
+            if (trayCheckUpdate != null)
+            {
+                trayCheckUpdate.Enabled = !busy;
+            }
+            if (lblUpdateStatus != null && !string.IsNullOrEmpty(statusText))
+            {
+                lblUpdateStatus.ForeColor = DarkTheme.Text;
+                lblUpdateStatus.Text = statusText;
+            }
+        }
+
+        void OnCheckUpdateClick()
+        {
+            if (updateBusy) return;
+            SetUpdateUiBusy(true, "กำลังตรวจสอบเวอร์ชันล่าสุดจาก GitHub...");
+
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                UpdateCheckResult res = AppUpdater.CheckForUpdate();
+                SafeUiInvoke(delegate { HandleInteractiveUpdateCheck(res); });
+            });
+        }
+
+        void HandleInteractiveUpdateCheck(UpdateCheckResult res)
+        {
+            SetUpdateUiBusy(false, null);
+
+            if (res == null || !res.Success)
+            {
+                if (lastUpdateResult != null && lastUpdateResult.Success)
+                    ApplyUpdateResultToUi(lastUpdateResult);
+                else
+                {
+                    if (btnSidebarUpdate != null) btnSidebarUpdate.Text = "อัปเดตเวอร์ชัน";
+                    if (btnCheckUpdate != null) btnCheckUpdate.Text = "อัปเดตเป็นเวอร์ชันล่าสุด";
+                    if (lblUpdateStatus != null)
+                    {
+                        lblUpdateStatus.ForeColor = DarkTheme.Warning;
+                        lblUpdateStatus.Text = "ตรวจสอบอัปเดตไม่สำเร็จ\nลองเช็กการเชื่อมต่ออินเทอร์เน็ตแล้วลองใหม่";
+                    }
+                }
+
+                string errMsg = (res != null && !string.IsNullOrEmpty(res.Error))
+                    ? res.Error
+                    : "ไม่สามารถตรวจสอบเวอร์ชันล่าสุดจาก GitHub ได้";
+                DialogResult openRepo = ShowMessage(
+                    errMsg + "\n\nต้องการเปิดหน้า GitHub ของ RobloxMulti ในเบราว์เซอร์หรือไม่?",
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+                if (openRepo == DialogResult.Yes)
+                {
+                    try { Process.Start(AppUpdater.RepoWebUrl); } catch { }
+                }
+                return;
+            }
+
+            lastUpdateResult = res;
+            ApplyUpdateResultToUi(res);
+
+            string curVer = AppUpdater.FormatVersion(res.CurrentVersion);
+            string latVer = AppUpdater.FormatVersion(res.LatestVersion);
+            string targetDesc = AppUpdater.GetInstallTargetDescription();
+            string summaryLine = string.IsNullOrEmpty(res.Summary) ? "" : ("\nรายละเอียด: " + res.Summary);
+            int runningRoblox = CountRoblox();
+            string robloxNote = runningRoblox > 0
+                ? ("\n\nหมายเหตุ: มี Roblox เปิดอยู่ " + runningRoblox + " โปรเซส (โปรแกรมจะไม่ปิดเกม แต่จะปิดและเปิด RobloxMulti ใหม่ชั่วคราว)")
+                : "";
+
+            if (res.HasUpdate)
+            {
+                DialogResult confirm = ShowMessage(
+                    "พบ RobloxMulti เวอร์ชันใหม่!\n\n" +
+                    "• เวอร์ชันปัจจุบัน: " + curVer + "\n" +
+                    "• เวอร์ชันล่าสุด: " + latVer + " (" + res.SourceKind + " — " + res.TagOrCommit + ")" +
+                    summaryLine + "\n" +
+                    "• ตำแหน่งที่จะอัปเดต: " + targetDesc + "\n\n" +
+                    "บัญชี, การตั้งค่า และ Preset เดิมในเครื่องจะไม่สูญหาย\n" +
+                    "ต้องการดาวน์โหลดและอัปเดตตอนนี้เลยหรือไม่?" + robloxNote,
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Information);
+                if (confirm == DialogResult.Yes)
+                {
+                    BeginApplyUpdate(res);
+                }
+            }
+            else
+            {
+                string msg =
+                    "คุณใช้ RobloxMulti เวอร์ชันล่าสุดอยู่แล้ว (" + curVer + ")\n" +
+                    "• ล่าสุดบน GitHub: " + latVer + " (" + res.SourceKind + " — " + res.TagOrCommit + ")" +
+                    summaryLine + "\n" +
+                    "• ตำแหน่งติดตั้ง: " + targetDesc + "\n\n" +
+                    "ต้องการดาวน์โหลดไฟล์ล่าสุดจาก GitHub มาซิงก์ทับใหม่อีกครั้งหรือไม่?" + robloxNote;
+
+                DialogResult forceSync;
+                if (Visible && IsHandleCreated && !IsDisposed)
+                    forceSync = MessageBox.Show(this, msg, "RobloxMulti — อัปเดตเวอร์ชัน", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
+                else
+                    forceSync = MessageBox.Show(msg, "RobloxMulti — อัปเดตเวอร์ชัน", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
+
+                if (forceSync == DialogResult.Yes)
+                {
+                    BeginApplyUpdate(res);
+                }
+            }
+        }
+
+        void BeginApplyUpdate(UpdateCheckResult info)
+        {
+            if (info == null || updateBusy) return;
+            SetUpdateUiBusy(true, "กำลังดาวน์โหลดอัปเดตจาก GitHub...\nกรุณารอสักครู่ โปรแกรมจะเปิดใหม่ให้อัตโนมัติ");
+
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                string err;
+                bool ok = AppUpdater.DownloadAndLaunchUpdater(
+                    info,
+                    delegate(string progressText)
+                    {
+                        SafeUiInvoke(delegate
+                        {
+                            if (lblUpdateStatus != null)
+                            {
+                                lblUpdateStatus.ForeColor = DarkTheme.Text;
+                                lblUpdateStatus.Text = progressText + "\nกรุณาอย่าปิดโปรแกรมระหว่างดาวน์โหลด";
+                            }
+                        });
+                    },
+                    out err);
+
+                SafeUiInvoke(delegate
+                {
+                    if (ok)
+                    {
+                        if (lblUpdateStatus != null)
+                        {
+                            lblUpdateStatus.ForeColor = DarkTheme.Success;
+                            lblUpdateStatus.Text = "ดาวน์โหลดเรียบร้อย กำลังปิดและเปิดเวอร์ชันใหม่...";
+                        }
+                        ExitApp();
+                    }
+                    else
+                    {
+                        SetUpdateUiBusy(false, null);
+                        if (lastUpdateResult != null && lastUpdateResult.Success)
+                            ApplyUpdateResultToUi(lastUpdateResult);
+                        else
+                        {
+                            if (btnSidebarUpdate != null) btnSidebarUpdate.Text = "อัปเดตเวอร์ชัน";
+                            if (btnCheckUpdate != null) btnCheckUpdate.Text = "อัปเดตเป็นเวอร์ชันล่าสุด";
+                        }
+                        if (lblUpdateStatus != null)
+                        {
+                            lblUpdateStatus.ForeColor = DarkTheme.Warning;
+                            lblUpdateStatus.Text = "อัปเดตไม่สำเร็จ — ลองใหม่อีกครั้งหรือดาวน์โหลดจาก GitHub";
+                        }
+                        ShowMessage(err ?? "อัปเดตไม่สำเร็จ", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    }
+                });
+            });
         }
 
         // Create and hold the Roblox singleton objects strictly on the UI thread.
