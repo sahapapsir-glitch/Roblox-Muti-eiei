@@ -1,13 +1,19 @@
-# RobloxMulti v1.5.0 — หลายหน้าต่าง + เกมโปรด (Preset) + จัดเรียงหน้าต่าง + บันทึกตั้งค่าอัตโนมัติ + Quick Sign-In + Auto-Rejoin + Anti-AFK + ปรับ RAM
+# RobloxMulti v1.6.0 — Cloud Vault (ซิงก์บัญชี/รหัสผ่านข้ามเครื่อง) + หลายหน้าต่าง + เกมโปรด (Preset) + จัดเรียงหน้าต่าง + อัปเดตในแอป + Anti-AFK + ปรับ RAM
 
-โปรแกรมบน Windows ในดีไซน์ **Windows 11 Dark Dashboard** ที่ช่วยให้เปิด Roblox (RobloxPlayerBeta.exe) ได้หลายหน้าต่างพร้อมกัน พร้อม **เกมโปรด (Game Presets)** เปิดเกมหลายบัญชีในคลิกเดียว, **จัดเรียงหน้าต่างอัตโนมัติ (Grid/Cascade) & ตั้งชื่อหน้าต่างตามบัญชี**, **จดจำการตั้งค่าทุกอย่าง + เปิดพร้อม Windows**, ล็อกอินด้วย **Quick Sign-In (โค้ด 6 หลัก / QR Code)** หรือ Edge Login, เปิดเกมเข้าเซิฟปกติหรือเซิฟ VIP, Auto-Rejoin เมื่อหลุด, กันหลุด AFK 20 นาที (Error 278), ปรับ/ลด RAM และลดการใช้ทรัพยากร CPU/GPU
-*(A modern Windows 11 Dark Dashboard tool for multi-instance Roblox with settings persistence & Start with Windows, one-click Game Presets, DPI-safe Window Grid/Cascade arrangement & account window titles, native Quick Sign-In, Edge CDP login, VIP/Normal multi-launch, Auto-Rejoin, 20-min Anti-AFK, soft RAM caps, and PC resource saving — external APIs only.)*
+โปรแกรมบน Windows ในดีไซน์ **Windows 11 Dark Dashboard** ที่ช่วยให้เปิด Roblox (RobloxPlayerBeta.exe) ได้หลายหน้าต่างพร้อมกัน พร้อม **ระบบบัญชีคลาวด์ & คลังรหัสผ่าน (Zero-Knowledge E2EE)** ซิงก์บัญชี Roblox, Cookie, รหัสผ่าน, อีเมล, 2FA, โน้ต, เกมโปรด และตั้งค่าไปใช้เครื่องไหนก็ได้ (มีหน้า **Web Vault** ดู-จัดการจากเบราว์เซอร์/มือถือได้ด้วย), **เกมโปรด (Game Presets)** เปิดคลิกเดียว, **จัดเรียงหน้าต่างอัตโนมัติ (Grid/Cascade) & ตั้งชื่อตามบัญชี**, **ปุ่มอัปเดตเวอร์ชันล่าสุดในแอป**, ล็อกอินด้วย **Quick Sign-In (โค้ด 6 หลัก / QR Code)** หรือ Edge Login, เปิดเกมเข้าเซิฟปกติหรือเซิฟ VIP, Auto-Rejoin, กันหลุด AFK 20 นาที และปรับ RAM/CPU/GPU
+*(A modern Windows 11 Dark Dashboard tool for multi-instance Roblox with a Zero-Knowledge E2EE Cloud Account & Web Vault on Cloudflare Workers + D1, portable `.rmvault` backup, account secrets manager, settings persistence, one-click Game Presets, Window Grid/Cascade & account window titles, in-app GitHub auto-updater, Quick Sign-In, Edge CDP login, VIP/Normal multi-launch, Auto-Rejoin, 20-min Anti-AFK, soft RAM caps, and PC resource saving — external APIs only.)*
 
-## สิ่งใหม่ใน v1.5.0 (What's New)
+## สิ่งใหม่ใน v1.6.0 (What's New)
 
-- **บันทึกการตั้งค่าทั้งหมดอัตโนมัติ + เปิดพร้อม Windows**: จำทุกตัวเลือก (Anti-AFK, RAM, Resource Saver, ลิงก์เกมปกติ/VIP ล่าสุด, รายการบัญชีที่ติ๊กไว้, หน้าเมนู และตำแหน่งหน้าต่าง) ลงใน `%LocalAppData%\RobloxMulti\settings.json` พร้อมตัวเลือก **"เปิดพร้อม Windows"** (HKCU Run) และ **"เริ่มแบบซ่อนในถาดระบบ"** (รองรับพารามิเตอร์ `--tray`)
-- **เกมโปรด / Preset เปิดคลิกเดียว**: บันทึกชื่อเกม + เซิฟปกติหรือ VIP + ชุดบัญชีไว้เป็น Preset ใน `%LocalAppData%\RobloxMulti\presets.json` กดเปิดได้ทันทีทั้งจากหน้าแรกและเมนูคลิกขวาในถาดระบบ (**เปิด Preset ▸**)
-- **จัดเรียงหน้าต่าง Roblox & ตั้งชื่อตามบัญชี**: ปุ่มจัดเรียงหน้าต่างแบบ **Grid** (เลือกจำนวนคอลัมน์ Auto / 2 / 3 / 4 และเลือกจอภาพได้, รองรับ DPI/DWM border โดยไม่แย่งโฟกัส), **Cascade**, กู้คืน/ย่อทั้งหมด, **จัดเรียงอัตโนมัติหลังเปิดครบ**, และเปลี่ยนชื่อหัวหน้าต่าง Roblox เป็น `Roblox — ชื่อบัญชี (@username)` อัตโนมัติ
+- **ระบบบัญชีคลาวด์ & คลังรหัสผ่านข้ามเครื่อง (Cloud Vault — Zero-Knowledge E2EE)**:
+  - สมัครและล็อกอินด้วย **Username + Master Password** ในหน้า **"บัญชีคลาวด์ / ซิงก์"** เพื่อซิงก์บัญชี Roblox (รวม Cookie), รหัสผ่าน, อีเมล, 2FA Backup, โน้ต, เกมโปรด (Presets) และการตั้งค่าโปรแกรมไปใช้งานบนคอมพ์เครื่องไหนก็ได้
+  - เข้ารหัสบนเครื่องด้วย **PBKDF2-HMAC-SHA256 (120,000 รอบ) + AES-256-CBC + HMAC-SHA256** ก่อนส่งขึ้นเซิร์ฟเวอร์ — เซิร์ฟเวอร์ไม่มีทางเห็นรหัสผ่านหรือ Cookie ของคุณ
+  - มาพร้อมแบ็กเอนด์ **Cloudflare Workers + D1** พร้อมหน้า **Web Vault** ในตัว (`cloud/`) ให้เปิดดู/คัดลอก/แก้ไขรหัสผ่านและบัญชีจากมือถือหรือเบราว์เซอร์ได้ทุกที่
+  - มีปุ่ม **"รหัส/โน้ต"** (หรือดับเบิลคลิกที่ชื่อบัญชีในหน้าแรก) สำหรับเก็บและคัดลอกรหัสผ่าน/อีเมล/2FA/โน้ตของแต่ละบัญชี และรองรับ **ส่งออก/นำเข้าไฟล์พกพา `.rmvault`** เข้ารหัส AES-256 แม้ไม่ได้ตั้งเซิร์ฟเวอร์คลาวด์
+- **ปุ่มอัปเดตเป็นเวอร์ชันล่าสุดในแอป**: เช็กอัปเดตจาก GitHub อัตโนมัติ (รองรับทั้ง Releases และ `main`) อัปเดตโฟลเดอร์โปรเจกต์หรือไฟล์ `.exe` และรีสตาร์ทให้ในคลิกเดียว
+- **บันทึกการตั้งค่าทั้งหมดอัตโนมัติ + เปิดพร้อม Windows**: จำทุกตัวเลือกใน `%LocalAppData%\RobloxMulti\settings.json` พร้อมตัวเลือก **"เปิดพร้อม Windows"** และ **"เริ่มแบบซ่อนในถาดระบบ"** (`--tray`)
+- **เกมโปรด / Preset เปิดคลิกเดียว**: บันทึกชื่อเกม + เซิฟปกติหรือ VIP + ชุดบัญชีไว้เปิดในคลิกเดียวทั้งจากหน้าแรกและเมนูถาดระบบ
+- **จัดเรียงหน้าต่าง Roblox & ตั้งชื่อตามบัญชี**: จัดเรียงแบบ **Grid** / **Cascade**, กู้คืน/ย่อทั้งหมด, **จัดเรียงอัตโนมัติหลังเปิดครบ** และเปลี่ยนชื่อหัวหน้าต่างเป็น `Roblox — ชื่อบัญชี (@username)`
 
 ## วิธีใช้งาน
 
@@ -93,16 +99,31 @@
 | เริ่มแบบซ่อนในถาดระบบ | เมื่อเปิดโปรแกรมจะซ่อนไปที่ถาดระบบทันทีโดยไม่เด้งหน้าต่างขึ้นมาบัง |
 | อัปเดตเป็นเวอร์ชันล่าสุด | ตรวจสอบเวอร์ชันล่าสุดจาก GitHub (รองรับทั้ง GitHub Releases และ branch `main`) แล้วดาวน์โหลดและอัปเดตตัวเองอัตโนมัติในคลิกเดียว (กดได้ทั้งจากปุ่มในแถบซ้าย, หน้าตั้งค่า และเมนูถาดระบบ) |
 
+#### หน้า 6: บัญชีคลาวด์ / ซิงก์ (Cloud Vault — Zero-Knowledge E2EE)
+
+| ตัวเลือก | หน้าที่ |
+|---|---|
+| URL เซิร์ฟเวอร์ / เปิดเว็บ | ใส่ URL ของ Cloudflare Worker Cloud Vault (เช่น `https://robloxmulti-vault.xxxx.workers.dev`) และกด **"เปิดเว็บ"** เพื่อเข้าหน้า Web Vault จากเบราว์เซอร์ได้ทันที |
+| เข้าสู่ระบบ / สมัครบัญชีใหม่ | ล็อกอินด้วย **Username + Master Password** เพื่อดึงและซิงก์บัญชี Roblox, Cookie, รหัสผ่าน, อีเมล, 2FA, โน้ต, เกมโปรด และตั้งค่าข้ามเครื่อง (เลือก "จำเซสชันบนเครื่องนี้" เข้ารหัสด้วย DPAPI ได้) |
+| ซิงก์คลาวด์ตอนนี้ / Push / Pull / ซิงก์อัตโนมัติ | รวมข้อมูลสองฝั่ง (Merge), อัปโหลดขึ้นคลาวด์, ดึงจากคลาวด์ หรือซิงก์อัตโนมัติเมื่อมีการแก้ไข (ป้องกันการเขียนทับข้ามเครื่องด้วย Revision conflict check) |
+| เปลี่ยนรหัสผ่านหลัก / ออกจากระบบทุกเครื่องอื่น | เข้ารหัส Vault ใหม่ทั้งหมดด้วยรหัสผ่านหลักใหม่ และสั่งยกเลิกเซสชันในอุปกรณ์อื่นทันที |
+| + เพิ่มบัญชี / รหัสผ่าน (และปุ่ม `รหัส/โน้ต` ในหน้า 1) | เก็บรหัสผ่าน, อีเมล, 2FA Backup Code, แท็ก และโน้ตส่วนตัวของแต่ละบัญชี (ดู/ซ่อน/คัดลอกได้คลิกเดียว — ดับเบิลคลิกแถวบัญชีในหน้า 1 ได้ด้วย) |
+| ส่งออก / นำเข้าไฟล์ `.rmvault` | สำรองหรือย้ายข้อมูลทั้งหมดเป็นไฟล์เดียวที่เข้ารหัส AES-256 พกพาไปเปิดเครื่องอื่นหรือบนหน้า Web Vault ได้ทันทีโดยไม่ต้องพึ่งเซิร์ฟเวอร์ |
+
 หน้าต่างจะแสดงจำนวน Roblox ที่เปิดอยู่ (อัปเดตทุก ~2 วินาที) พร้อมสถานะตัวเปิดเกม, Anti-AFK, ปริมาณ RAM จริง/Commit และสถานะประหยัดทรัพยากร (อัปเดตทุก ~1 วินาที)
 
-## เกมโปรด (Presets), จัดเรียงหน้าต่าง, อัปเดตในแอป & การเก็บตั้งค่า (v1.5.0)
+## บัญชีคลาวด์ (Cloud Vault), เกมโปรด, จัดเรียงหน้าต่าง & การเก็บตั้งค่า (v1.6.0)
 
+- **ระบบบัญชีคลาวด์ Zero-Knowledge E2EE (`cloud/`)**:
+  - ข้อมูลทั้งหมดถูกเข้ารหัสบนเครื่องด้วย `PBKDF2-HMAC-SHA256` (120,000 รอบ) + `AES-256-CBC` + `HMAC-SHA256` ก่อนส่งขึ้นเซิร์ฟเวอร์ Cloudflare Workers + D1 — เซิร์ฟเวอร์ไม่มีทางเห็นรหัสผ่านหรือ Cookie
+  - ใช้บัญชีเดียวกันได้ทั้งในแอป Windows (`RobloxMulti.exe`) และหน้า **Web Vault** บนเบราว์เซอร์/มือถือ — ดูวิธี deploy ฟรีใน 3 คำสั่งที่ [cloud/README.md](cloud/README.md)
 - **อัปเดตเป็นเวอร์ชันล่าสุดในคลิกเดียว**:
   - ตรวจสอบเวอร์ชันใหม่อัตโนมัติแบบเงียบเมื่อเปิดโปรแกรม (หากมีเวอร์ชันใหม่ ปุ่ม **"อัปเดต vX.Y.Z!"** ในแถบซ้ายจะเปลี่ยนเป็นสีเด่น)
   - หากเปิดโปรแกรมจากโฟลเดอร์โปรเจกต์ (เช่น `D:\Roblox-Muti-eiei-main\dist\RobloxMulti.exe`) ระบบจะอัปเดตไฟล์ให้ครบทั้ง `src\`, `build.bat`, `README.md` และ `dist\RobloxMulti.exe` พร้อมคอมไพล์ใหม่ด้วย `csc.exe` บนเครื่องให้โดยอัตโนมัติ (หากวางเป็นไฟล์ `.exe` เดี่ยว ๆ ก็อัปเดตเฉพาะ `.exe` ให้เช่นกัน)
-  - ไม่กระทบข้อมูลบัญชี (`accounts.dat`), การตั้งค่า (`settings.json`) หรือ Preset (`presets.json`) ที่เก็บไว้ใน `%LocalAppData%\RobloxMulti`
-- **ไฟล์ข้อมูลทั้งหมด (ไม่เก็บ Cookie ใน JSON)**:
-  - `%LocalAppData%\RobloxMulti\accounts.dat`: บัญชีและ `.ROBLOSECURITY` เข้ารหัสด้วย Windows DPAPI เท่านั้น
+  - ไม่กระทบข้อมูลบัญชี (`accounts.dat`), เซสชันคลาวด์ (`cloud_session.dat`), การตั้งค่า (`settings.json`) หรือ Preset (`presets.json`) ที่เก็บไว้ใน `%LocalAppData%\RobloxMulti`
+- **ไฟล์ข้อมูลทั้งหมด (ไม่เก็บ Cookie หรือรหัสผ่านใน JSON ข้อความธรรมดา)**:
+  - `%LocalAppData%\RobloxMulti\accounts.dat`: บัญชี Roblox, `.ROBLOSECURITY`, รหัสผ่าน, อีเมล, 2FA และโน้ต เข้ารหัสด้วย Windows DPAPI เท่านั้น
+  - `%LocalAppData%\RobloxMulti\cloud_session.dat`: เซสชันคลาวด์และกุญแจ Vault (เมื่อติ๊กจำเซสชัน) เข้ารหัสด้วย Windows DPAPI และลบทิ้งทันทีเมื่อกดออกจากระบบ
   - `%LocalAppData%\RobloxMulti\settings.json`: การตั้งค่าทุกหน้า (บันทึกแบบหน่วงเวลา ~800ms + เขียนแบบ atomic; หากไฟล์เสียหายจะสำรอง `.corrupt` และใช้ค่าเริ่มต้นให้อัตโนมัติ)
   - `%LocalAppData%\RobloxMulti\presets.json`: รายการเกมโปรด เก็บเฉพาะชื่อ, โหมดเซิฟ, ลิงก์/Place ID, JobId/LinkCode และ `AccountIds` (ไม่มี Cookie)
 - **จัดเรียงหน้าต่างอย่างแม่นยำ (DPI-Safe & No Focus Stealing)**: ใช้ `DwmGetWindowAttribute(DWMWA_EXTENDED_FRAME_BOUNDS)` ชดเชยขอบเงาโปร่งใสของ Windows 10/11 เพื่อให้ตารางชิดขอบสวยงาม และใช้ `SW_SHOWNOACTIVATE` + `SWP_NOACTIVATE | SWP_NOZORDER` เพื่อไม่แย่งโฟกัสขณะคุณใช้งานโปรแกรมอื่น
@@ -131,7 +152,7 @@
 
 ## ล็อกอินในแอป, เซิฟ VIP และ Auto-Rejoin
 
-- **ความปลอดภัยของบัญชี (DPAPI)**: บัญชีทั้งหมดถูกเข้ารหัสด้วย Windows DPAPI (`DataProtectionScope.CurrentUser`) เก็บไว้ที่ `%LocalAppData%\RobloxMulti\accounts.dat` เฉพาะผู้ใช้ Windows เครื่องนี้เท่านั้น (ไม่มีการเก็บ Cookie เป็นข้อความธรรมดาลงดิสก์หรือส่งออกภายนอกนอกจากเซิร์ฟเวอร์ทางการของ Roblox)
+- **ความปลอดภัยของบัญชี (DPAPI)**: บัญชีทั้งหมดถูกเข้ารหัสด้วย Windows DPAPI (`DataProtectionScope.CurrentUser`) เก็บไว้ที่ `%LocalAppData%\RobloxMulti\accounts.dat` เฉพาะผู้ใช้ Windows เครื่องนี้เท่านั้น (ไม่มีการเก็บ Cookie เป็นข้อความธรรมดาลงดิสก์ และหากซิงก์ขึ้น Cloud Vault จะเข้ารหัส E2EE AES-256 บนเครื่องก่อนส่งเสมอ)
 - **Quick Sign-In (โค้ด 6 หลัก / QR Code)**: ใช้ระบบ Quick Sign-In ทางการของ Roblox (`auth-token-service`) โดยตรง สแกน QR หรือกรอกโค้ด 6 หลักจากมือถือหรือเบราว์เซอร์ได้ทันที (หาก Roblox ขอให้ยืนยัน Challenge เพิ่มเติม โปรแกรมจะแนะนำให้สลับไปใช้ "ล็อกอินผ่าน Edge" อัตโนมัติ)
 - **ล็อกอินผ่าน Edge แบบแยกโปรไฟล์**: กด **"ล็อกอินผ่าน Edge"** จะเปิด Microsoft Edge ในโฟลเดอร์ชั่วคราวแยกต่างหาก (ไม่ยุ่งกับประวัติ/บัญชี Edge ส่วนตัวของคุณ) รองรับรหัสผ่าน, Quick Sign-In บนเว็บ, CAPTCHA และ 2FA แล้วลบโฟลเดอร์ชั่วคราวทิ้งทันทีหลังได้สิทธิ์
 - **สิทธิ์ของเซิฟ VIP (`Error 524`)**: บัญชีทุกตัวที่เลือกเปิดเข้าเซิฟ VIP ต้องมีสิทธิ์เข้าเซิฟ VIP นั้นจริง (เช่น เจ้าของเซิฟเปิด "Friends Allowed" หรือใส่ชื่อบัญชีนั้นไว้ใน VIP หรือเป็นบัญชีที่รับลิงก์เชิญได้) หากได้ `Error 524` ระบบ Auto-Rejoin จะหยุดอัตโนมัติเพื่อไม่ให้วนลูปเข้าใหม่ซ้ำ ๆ
@@ -161,4 +182,4 @@ Roblox ป้องกันการเปิดซ้ำด้วย named ker
 build.bat
 ```
 
-ผลลัพธ์: `dist\RobloxMulti.exe` (ซอร์สโค้ดอยู่ที่ `src\RobloxMulti.cs`, `src\ModernUi.cs`, `src\AntiAfk.cs`, `src\ResourceSaver.cs`, `src\RobloxAccounts.cs`, `src\RobloxLauncher.cs`, `src\AppSettings.cs`, `src\GamePresets.cs`, `src\WindowArranger.cs` และ `src\AppUpdater.cs`)
+ผลลัพธ์: `dist\RobloxMulti.exe` (ซอร์สโค้ดอยู่ที่ `src\RobloxMulti.cs`, `src\ModernUi.cs`, `src\AntiAfk.cs`, `src\ResourceSaver.cs`, `src\RobloxAccounts.cs`, `src\RobloxLauncher.cs`, `src\AppSettings.cs`, `src\GamePresets.cs`, `src\WindowArranger.cs`, `src\AppUpdater.cs` และ `src\CloudVault.cs`; โค้ดเซิร์ฟเวอร์ Cloudflare Workers + Web Vault อยู่ที่ `cloud\`)

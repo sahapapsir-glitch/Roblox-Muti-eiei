@@ -5,12 +5,13 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("RobloxMulti")]
 [assembly: System.Reflection.AssemblyProduct("RobloxMulti")]
-[assembly: System.Reflection.AssemblyVersion("1.5.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.6.0.0")]
 
 namespace RobloxMulti
 {
@@ -111,6 +112,7 @@ namespace RobloxMulti
         SidebarButton navRam;
         SidebarButton navResource;
         SidebarButton navWindowSettings;
+        SidebarButton navCloud;
         DarkButton btnSidebarUpdate;
         Label lblSidebarHint;
 
@@ -124,10 +126,12 @@ namespace RobloxMulti
         DoubleBufferedPanel pageRam;
         DoubleBufferedPanel pageResource;
         DoubleBufferedPanel pageWindowSettings;
+        DoubleBufferedPanel pageCloud;
 
         // Page 1: Accounts & Launcher
         DarkCard cardAccounts;
         Label lblAccountsTitle;
+        DarkButton btnAccountSecrets;
         DarkButton btnSelectAll;
         DarkButton btnDeselectAll;
         DarkButton btnQuickSignIn;
@@ -220,6 +224,41 @@ namespace RobloxMulti
         Label lblUpdateStatus;
         Label lblSettingsNote;
 
+        // Page 6: Cloud Account & Vault Sync
+        DarkCard cardCloudAuth;
+        Label lblCloudTitle;
+        Label lblCloudServer;
+        DarkTextBox txtCloudServer;
+        DarkButton btnOpenWebVault;
+        Panel pnlCloudLoggedOut;
+        Label lblCloudUser;
+        DarkTextBox txtCloudUser;
+        Label lblCloudPass;
+        DarkTextBox txtCloudPass;
+        CheckBox chkCloudRemember;
+        Label lblCloudE2eeHint;
+        DarkButton btnCloudLogin;
+        DarkButton btnCloudRegister;
+        Label lblCloudAuthHint;
+        Panel pnlCloudLoggedIn;
+        Label lblCloudAccountInfo;
+        DarkButton btnCloudLogout;
+        Label lblCloudSyncDetail;
+        CheckBox chkCloudAutoSync;
+        DarkButton btnCloudSyncNow;
+        DarkButton btnCloudPush;
+        DarkButton btnCloudPull;
+        DarkButton btnCloudChangePass;
+        DarkButton btnCloudRevokeOthers;
+
+        DarkCard cardCloudPortable;
+        Label lblPortableTitle;
+        Label lblPortableDesc;
+        DarkButton btnAddSecretAccount;
+        DarkButton btnExportVaultFile;
+        DarkButton btnImportVaultFile;
+        Label lblCloudStatusLog;
+
         ToolTip tip;
         NotifyIcon tray;
         ToolStripMenuItem trayPresetsMenu;
@@ -230,6 +269,7 @@ namespace RobloxMulti
         ToolStripMenuItem trayTrimRamNow;
         ToolStripMenuItem trayCheckUpdate;
         System.Windows.Forms.Timer timer;
+        System.Windows.Forms.Timer cloudAutoSyncTimer;
 
         bool suppressInitialShow;
         bool enginesStarted;
@@ -241,6 +281,9 @@ namespace RobloxMulti
         DateTime autoArrangeDeadlineUtc;
         bool updateBusy;
         UpdateCheckResult lastUpdateResult;
+        CloudSession cloudSession;
+        bool cloudBusy;
+        bool cloudRememberSession;
         bool reallyExit;
         bool balloonShown;
         bool syncingAfkToggle;
@@ -257,7 +300,7 @@ namespace RobloxMulti
             AppSettings loadedSettings = AppSettings.Load();
             this.suppressInitialShow = startInTrayArg || loadedSettings.StartMinimizedToTray;
 
-            Text = "RobloxMulti v1.5.0 — หลายหน้าต่าง • Preset • จัดหน้าต่าง • Anti-AFK • ปรับ RAM";
+            Text = "RobloxMulti v1.6.0 — Cloud Vault • หลายหน้าต่าง • Preset • จัดหน้าต่าง • Anti-AFK • RAM";
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
@@ -295,6 +338,14 @@ namespace RobloxMulti
                 ApplyLoadedSettings(loadedSettings);
                 LoadSavedAccounts();
                 LoadSavedPresets();
+                cloudSession = CloudSessionStore.Load();
+                if (cloudSession != null)
+                {
+                    cloudRememberSession = true;
+                    if (string.IsNullOrEmpty(txtCloudServer.Text) && !string.IsNullOrEmpty(cloudSession.ServerUrl))
+                        txtCloudServer.Text = cloudSession.ServerUrl;
+                }
+                UpdateCloudUiState();
             }
             finally
             {
@@ -304,6 +355,14 @@ namespace RobloxMulti
             timer = new System.Windows.Forms.Timer();
             timer.Interval = 1000;
             timer.Tick += delegate { OnTick(); };
+
+            cloudAutoSyncTimer = new System.Windows.Forms.Timer();
+            cloudAutoSyncTimer.Interval = 3500;
+            cloudAutoSyncTimer.Tick += delegate
+            {
+                cloudAutoSyncTimer.Stop();
+                TriggerAutoCloudPushIfEnabled();
+            };
         }
 
         void ApplyLoadedSettings(AppSettings s)
@@ -392,8 +451,12 @@ namespace RobloxMulti
             chkRenameWindows.Checked = s.RenameWindowsToAccount;
             chkAutoArrange.Checked = s.AutoArrangeAfterLaunch;
 
+            // Cloud Vault
+            if (txtCloudServer != null) txtCloudServer.Text = s.CloudServerUrl ?? "";
+            if (chkCloudAutoSync != null) chkCloudAutoSync.Checked = s.CloudAutoSync;
+
             // Restore last page
-            SelectPage(AppSettings.SafeIndex(s.LastPage, 5, 0));
+            SelectPage(AppSettings.SafeIndex(s.LastPage, 6, 0));
         }
 
         protected override void OnHandleCreated(EventArgs e)
@@ -453,7 +516,7 @@ namespace RobloxMulti
             pnlHeader.Controls.Add(lblTitle);
 
             lblSub = new Label();
-            lblSub.Text = "v1.5.0 • Win11 Dashboard";
+            lblSub.Text = "v1.6.0 • Cloud Vault";
             lblSub.Location = new Point(56, 34);
             lblSub.Size = new Size(134, 18);
             lblSub.Font = new Font("Leelawadee UI", 8.2f);
@@ -532,6 +595,7 @@ namespace RobloxMulti
             navRam = MakeNavButton("ปรับแรม (RAM)", "▤", 112, 2);
             navResource = MakeNavButton("ประหยัด PC", "⚡", 160, 3);
             navWindowSettings = MakeNavButton("จัดหน้าต่าง / ตั้งค่า", "▦", 208, 4);
+            navCloud = MakeNavButton("บัญชีคลาวด์ / ซิงก์", "☁", 256, 5);
 
             btnSidebarUpdate = new DarkButton();
             btnSidebarUpdate.Kind = DarkButtonKind.Secondary;
@@ -548,7 +612,7 @@ namespace RobloxMulti
             lblSidebarHint.Size = new Size(160, 74);
             lblSidebarHint.Font = new Font("Leelawadee UI", 8.2f);
             lblSidebarHint.ForeColor = DarkTheme.Muted;
-            lblSidebarHint.Text = "ภายนอก 100% ปลอดภัย\n• ไม่ inject / ไม่แก้ไฟล์เกม\n• DPAPI เข้ารหัสในเครื่อง\n• กด X เพื่อซ่อนถาดระบบ";
+            lblSidebarHint.Text = "ภายนอก 100% ปลอดภัย\n• ไม่ inject / ไม่แก้ไฟล์เกม\n• DPAPI + E2EE AES-256\n• กด X เพื่อซ่อนถาดระบบ";
             pnlSidebar.Controls.Add(lblSidebarHint);
         }
 
@@ -603,12 +667,14 @@ namespace RobloxMulti
             pageRam = MakePagePanel();
             pageResource = MakePagePanel();
             pageWindowSettings = MakePagePanel();
+            pageCloud = MakePagePanel();
 
             BuildLaunchPage();
             BuildAfkPage();
             BuildRamPage();
             BuildResourcePage();
             BuildWindowSettingsPage();
+            BuildCloudPage();
         }
 
         DoubleBufferedPanel MakePagePanel()
@@ -624,7 +690,7 @@ namespace RobloxMulti
 
         void SelectPage(int index)
         {
-            if (index < 0 || index > 4) index = 0;
+            if (index < 0 || index > 5) index = 0;
             currentPageIndex = index;
 
             navLaunch.Selected = index == 0;
@@ -632,14 +698,17 @@ namespace RobloxMulti
             navRam.Selected = index == 2;
             navResource.Selected = index == 3;
             navWindowSettings.Selected = index == 4;
+            navCloud.Selected = index == 5;
 
             pageLaunch.Visible = index == 0;
             pageAfk.Visible = index == 1;
             pageRam.Visible = index == 2;
             pageResource.Visible = index == 3;
             pageWindowSettings.Visible = index == 4;
+            pageCloud.Visible = index == 5;
 
             if (index == 4) RefreshMonitorList(false);
+            if (index == 5) UpdateCloudUiState();
             if (!loadingSettings)
             {
                 AppSettings.Current.LastPage = currentPageIndex;
@@ -655,12 +724,22 @@ namespace RobloxMulti
             pageLaunch.Controls.Add(cardAccounts);
 
             lblAccountsTitle = new Label();
-            lblAccountsTitle.Text = "บัญชี Roblox (เข้ารหัส DPAPI บนเครื่อง)";
+            lblAccountsTitle.Text = "บัญชี Roblox (เข้ารหัส DPAPI / Cloud)";
             lblAccountsTitle.Location = new Point(14, 11);
-            lblAccountsTitle.Size = new Size(280, 22);
+            lblAccountsTitle.Size = new Size(274, 22);
             lblAccountsTitle.Font = new Font("Leelawadee UI", 10f, FontStyle.Bold);
             lblAccountsTitle.ForeColor = DarkTheme.Text;
             cardAccounts.Controls.Add(lblAccountsTitle);
+
+            btnAccountSecrets = new DarkButton();
+            btnAccountSecrets.Kind = DarkButtonKind.Secondary;
+            btnAccountSecrets.Text = "รหัส/โน้ต";
+            btnAccountSecrets.Font = new Font("Leelawadee UI", 8.4f, FontStyle.Bold);
+            btnAccountSecrets.Location = new Point(294, 9);
+            btnAccountSecrets.Size = new Size(78, 25);
+            btnAccountSecrets.Click += delegate { OnEditAccountSecretsClick(); };
+            tip.SetToolTip(btnAccountSecrets, "ดู/แก้ไขรหัสผ่าน อีเมล 2FA Backup และโน้ตของบัญชีที่เลือก (ดับเบิลคลิกที่ชื่อบัญชีได้)");
+            cardAccounts.Controls.Add(btnAccountSecrets);
 
             btnSelectAll = new DarkButton();
             btnSelectAll.Kind = DarkButtonKind.Ghost;
@@ -729,6 +808,7 @@ namespace RobloxMulti
             lstAccounts.Size = new Size(536, 122);
             lstAccounts.ItemCheckToggled += OnAccountRowToggled;
             lstAccounts.SelectedIndexChanged += delegate { OnAccountSelectionChanged(); };
+            lstAccounts.DoubleClick += delegate { OnEditAccountSecretsClick(); };
             cardAccounts.Controls.Add(lstAccounts);
 
             cardLaunch = new DarkCard();
@@ -1535,6 +1615,947 @@ namespace RobloxMulti
             cardAppSettings.Controls.Add(lblSettingsNote);
         }
 
+        void BuildCloudPage()
+        {
+            cardCloudAuth = new DarkCard();
+            cardCloudAuth.Location = new Point(0, 0);
+            cardCloudAuth.Size = new Size(564, 242);
+            pageCloud.Controls.Add(cardCloudAuth);
+
+            lblCloudTitle = new Label();
+            lblCloudTitle.Text = "บัญชีคลาวด์ & ซิงก์ข้ามเครื่อง (Zero-Knowledge E2EE)";
+            lblCloudTitle.Location = new Point(14, 10);
+            lblCloudTitle.Size = new Size(460, 22);
+            lblCloudTitle.Font = new Font("Leelawadee UI", 10.5f, FontStyle.Bold);
+            lblCloudTitle.ForeColor = DarkTheme.Text;
+            cardCloudAuth.Controls.Add(lblCloudTitle);
+
+            lblCloudServer = new Label();
+            lblCloudServer.Text = "URL เซิร์ฟเวอร์:";
+            lblCloudServer.Location = new Point(14, 44);
+            lblCloudServer.Size = new Size(112, 20);
+            lblCloudServer.ForeColor = DarkTheme.Muted;
+            cardCloudAuth.Controls.Add(lblCloudServer);
+
+            txtCloudServer = new DarkTextBox();
+            txtCloudServer.Location = new Point(128, 40);
+            txtCloudServer.Size = new Size(338, 28);
+            txtCloudServer.TextChanged += delegate
+            {
+                if (!loadingSettings)
+                {
+                    AppSettings.Current.CloudServerUrl = (txtCloudServer.Text ?? "").Trim().TrimEnd('/');
+                    AppSettings.SaveSoon();
+                }
+            };
+            tip.SetToolTip(txtCloudServer, "ใส่ URL ของ Cloudflare Worker เช่น https://robloxmulti-vault.xxxx.workers.dev");
+            cardCloudAuth.Controls.Add(txtCloudServer);
+
+            btnOpenWebVault = new DarkButton();
+            btnOpenWebVault.Kind = DarkButtonKind.Secondary;
+            btnOpenWebVault.Text = "เปิดเว็บ";
+            btnOpenWebVault.Location = new Point(472, 40);
+            btnOpenWebVault.Size = new Size(78, 28);
+            btnOpenWebVault.Click += delegate { OnOpenWebVaultClick(); };
+            tip.SetToolTip(btnOpenWebVault, "เปิดหน้า Web Vault ในเบราว์เซอร์เพื่อดู/จัดการบัญชีและรหัสผ่านจากทุกที่");
+            cardCloudAuth.Controls.Add(btnOpenWebVault);
+
+            // Logged-out panel
+            pnlCloudLoggedOut = new Panel();
+            pnlCloudLoggedOut.Location = new Point(14, 76);
+            pnlCloudLoggedOut.Size = new Size(536, 156);
+            pnlCloudLoggedOut.BackColor = DarkTheme.CardBg;
+            cardCloudAuth.Controls.Add(pnlCloudLoggedOut);
+
+            lblCloudUser = new Label();
+            lblCloudUser.Text = "ชื่อผู้ใช้:";
+            lblCloudUser.Location = new Point(0, 6);
+            lblCloudUser.Size = new Size(112, 20);
+            lblCloudUser.ForeColor = DarkTheme.Muted;
+            pnlCloudLoggedOut.Controls.Add(lblCloudUser);
+
+            txtCloudUser = new DarkTextBox();
+            txtCloudUser.Location = new Point(114, 2);
+            txtCloudUser.Size = new Size(196, 28);
+            pnlCloudLoggedOut.Controls.Add(txtCloudUser);
+
+            lblCloudPass = new Label();
+            lblCloudPass.Text = "รหัสผ่านหลัก:";
+            lblCloudPass.Location = new Point(0, 40);
+            lblCloudPass.Size = new Size(112, 20);
+            lblCloudPass.ForeColor = DarkTheme.Muted;
+            pnlCloudLoggedOut.Controls.Add(lblCloudPass);
+
+            txtCloudPass = new DarkTextBox();
+            txtCloudPass.Location = new Point(114, 36);
+            txtCloudPass.Size = new Size(196, 28);
+            txtCloudPass.UseSystemPasswordChar = true;
+            pnlCloudLoggedOut.Controls.Add(txtCloudPass);
+
+            chkCloudRemember = new CheckBox();
+            chkCloudRemember.Text = "จำเซสชันบนเครื่องนี้";
+            chkCloudRemember.Location = new Point(320, 6);
+            chkCloudRemember.AutoSize = true;
+            chkCloudRemember.BackColor = DarkTheme.CardBg;
+            chkCloudRemember.ForeColor = DarkTheme.Text;
+            chkCloudRemember.Checked = true;
+            pnlCloudLoggedOut.Controls.Add(chkCloudRemember);
+
+            lblCloudE2eeHint = new Label();
+            lblCloudE2eeHint.Location = new Point(320, 32);
+            lblCloudE2eeHint.Size = new Size(216, 40);
+            lblCloudE2eeHint.Font = new Font("Leelawadee UI", 8.2f);
+            lblCloudE2eeHint.ForeColor = DarkTheme.Muted;
+            lblCloudE2eeHint.Text = "เข้ารหัส AES-256 บนเครื่องก่อนส่ง\nเซิร์ฟเวอร์ไม่เห็นรหัส/Cookie ของคุณ";
+            pnlCloudLoggedOut.Controls.Add(lblCloudE2eeHint);
+
+            btnCloudLogin = new DarkButton();
+            btnCloudLogin.Kind = DarkButtonKind.Primary;
+            btnCloudLogin.Text = "เข้าสู่ระบบ & ดึงข้อมูล";
+            btnCloudLogin.Location = new Point(0, 78);
+            btnCloudLogin.Size = new Size(184, 34);
+            btnCloudLogin.Font = new Font("Leelawadee UI", 9.2f, FontStyle.Bold);
+            btnCloudLogin.Click += delegate { OnCloudAuthClick(false); };
+            pnlCloudLoggedOut.Controls.Add(btnCloudLogin);
+
+            btnCloudRegister = new DarkButton();
+            btnCloudRegister.Kind = DarkButtonKind.Secondary;
+            btnCloudRegister.Text = "สมัครบัญชีใหม่";
+            btnCloudRegister.Location = new Point(192, 78);
+            btnCloudRegister.Size = new Size(172, 34);
+            btnCloudRegister.Click += delegate { OnCloudAuthClick(true); };
+            pnlCloudLoggedOut.Controls.Add(btnCloudRegister);
+
+            lblCloudAuthHint = new Label();
+            lblCloudAuthHint.Location = new Point(0, 120);
+            lblCloudAuthHint.Size = new Size(536, 34);
+            lblCloudAuthHint.Font = new Font("Leelawadee UI", 8.3f);
+            lblCloudAuthHint.ForeColor = DarkTheme.Muted;
+            lblCloudAuthHint.Text = "ใช้บัญชีเดียวกันได้ทั้งบนโปรแกรม Windows และหน้า Web Vault (วิธีตั้ง Cloudflare ฟรีอยู่ใน cloud\\README.md)";
+            pnlCloudLoggedOut.Controls.Add(lblCloudAuthHint);
+
+            // Logged-in panel
+            pnlCloudLoggedIn = new Panel();
+            pnlCloudLoggedIn.Location = new Point(14, 76);
+            pnlCloudLoggedIn.Size = new Size(536, 156);
+            pnlCloudLoggedIn.BackColor = DarkTheme.CardBg;
+            pnlCloudLoggedIn.Visible = false;
+            cardCloudAuth.Controls.Add(pnlCloudLoggedIn);
+
+            lblCloudAccountInfo = new Label();
+            lblCloudAccountInfo.Location = new Point(0, 4);
+            lblCloudAccountInfo.Size = new Size(414, 22);
+            lblCloudAccountInfo.Font = new Font("Leelawadee UI", 10f, FontStyle.Bold);
+            lblCloudAccountInfo.ForeColor = DarkTheme.Success;
+            pnlCloudLoggedIn.Controls.Add(lblCloudAccountInfo);
+
+            btnCloudLogout = new DarkButton();
+            btnCloudLogout.Kind = DarkButtonKind.Danger;
+            btnCloudLogout.Text = "ออกจากระบบ";
+            btnCloudLogout.Location = new Point(424, 0);
+            btnCloudLogout.Size = new Size(112, 28);
+            btnCloudLogout.Click += delegate { OnCloudLogoutClick(); };
+            pnlCloudLoggedIn.Controls.Add(btnCloudLogout);
+
+            lblCloudSyncDetail = new Label();
+            lblCloudSyncDetail.Location = new Point(0, 28);
+            lblCloudSyncDetail.Size = new Size(536, 20);
+            lblCloudSyncDetail.Font = new Font("Leelawadee UI", 8.6f);
+            lblCloudSyncDetail.ForeColor = DarkTheme.Muted;
+            pnlCloudLoggedIn.Controls.Add(lblCloudSyncDetail);
+
+            chkCloudAutoSync = new CheckBox();
+            chkCloudAutoSync.Text = "ซิงก์อัตโนมัติเมื่อมีการเพิ่ม/แก้ไขบัญชี รหัสผ่าน เกมโปรด หรือตั้งค่า";
+            chkCloudAutoSync.Location = new Point(0, 54);
+            chkCloudAutoSync.AutoSize = true;
+            chkCloudAutoSync.BackColor = DarkTheme.CardBg;
+            chkCloudAutoSync.ForeColor = DarkTheme.Text;
+            chkCloudAutoSync.Checked = true;
+            chkCloudAutoSync.CheckedChanged += delegate
+            {
+                if (!loadingSettings)
+                {
+                    AppSettings.Current.CloudAutoSync = chkCloudAutoSync.Checked;
+                    AppSettings.SaveSoon();
+                }
+            };
+            pnlCloudLoggedIn.Controls.Add(chkCloudAutoSync);
+
+            btnCloudSyncNow = new DarkButton();
+            btnCloudSyncNow.Kind = DarkButtonKind.Primary;
+            btnCloudSyncNow.Text = "ซิงก์คลาวด์ตอนนี้";
+            btnCloudSyncNow.Location = new Point(0, 84);
+            btnCloudSyncNow.Size = new Size(166, 34);
+            btnCloudSyncNow.Font = new Font("Leelawadee UI", 9.2f, FontStyle.Bold);
+            btnCloudSyncNow.Click += delegate { OnCloudSmartSyncClick(); };
+            pnlCloudLoggedIn.Controls.Add(btnCloudSyncNow);
+
+            btnCloudPush = new DarkButton();
+            btnCloudPush.Kind = DarkButtonKind.Secondary;
+            btnCloudPush.Text = "อัปโหลดขึ้นคลาวด์ (Push)";
+            btnCloudPush.Location = new Point(174, 84);
+            btnCloudPush.Size = new Size(176, 34);
+            btnCloudPush.Click += delegate { OnCloudPushClick(false); };
+            pnlCloudLoggedIn.Controls.Add(btnCloudPush);
+
+            btnCloudPull = new DarkButton();
+            btnCloudPull.Kind = DarkButtonKind.Secondary;
+            btnCloudPull.Text = "ดึงจากคลาวด์ (Pull)";
+            btnCloudPull.Location = new Point(358, 84);
+            btnCloudPull.Size = new Size(178, 34);
+            btnCloudPull.Click += delegate { OnCloudPullClick(false); };
+            pnlCloudLoggedIn.Controls.Add(btnCloudPull);
+
+            btnCloudChangePass = new DarkButton();
+            btnCloudChangePass.Kind = DarkButtonKind.Ghost;
+            btnCloudChangePass.Text = "เปลี่ยนรหัสผ่านหลัก";
+            btnCloudChangePass.Location = new Point(0, 124);
+            btnCloudChangePass.Size = new Size(172, 28);
+            btnCloudChangePass.Click += delegate { OnCloudChangePasswordClick(); };
+            pnlCloudLoggedIn.Controls.Add(btnCloudChangePass);
+
+            btnCloudRevokeOthers = new DarkButton();
+            btnCloudRevokeOthers.Kind = DarkButtonKind.Ghost;
+            btnCloudRevokeOthers.Text = "ออกจากระบบทุกเครื่องอื่น";
+            btnCloudRevokeOthers.Location = new Point(180, 124);
+            btnCloudRevokeOthers.Size = new Size(192, 28);
+            btnCloudRevokeOthers.Click += delegate { OnCloudRevokeOthersClick(); };
+            pnlCloudLoggedIn.Controls.Add(btnCloudRevokeOthers);
+
+            // Card 2: Portable .rmvault & Secrets
+            cardCloudPortable = new DarkCard();
+            cardCloudPortable.Location = new Point(0, 252);
+            cardCloudPortable.Size = new Size(564, 204);
+            pageCloud.Controls.Add(cardCloudPortable);
+
+            lblPortableTitle = new Label();
+            lblPortableTitle.Text = "คลังรหัสผ่าน & ไฟล์สำรองแบบพกพา (.rmvault)";
+            lblPortableTitle.Location = new Point(14, 12);
+            lblPortableTitle.Size = new Size(460, 22);
+            lblPortableTitle.Font = new Font("Leelawadee UI", 10.5f, FontStyle.Bold);
+            lblPortableTitle.ForeColor = DarkTheme.Text;
+            cardCloudPortable.Controls.Add(lblPortableTitle);
+
+            lblPortableDesc = new Label();
+            lblPortableDesc.Location = new Point(14, 38);
+            lblPortableDesc.Size = new Size(536, 36);
+            lblPortableDesc.Font = new Font("Leelawadee UI", 8.6f);
+            lblPortableDesc.ForeColor = DarkTheme.Muted;
+            lblPortableDesc.Text = "เก็บทุกบัญชี Roblox, Cookie, รหัสผ่าน, 2FA, โน้ต, เกมโปรด และตั้งค่า เป็นไฟล์เดียวที่เข้ารหัส AES-256\n" +
+                                   "พกไปเปิดในเครื่องอื่นหรือหน้า Web Vault ได้ทันที (ใช้งานได้แม้ยังไม่ได้ตั้งเซิร์ฟเวอร์คลาวด์)";
+            cardCloudPortable.Controls.Add(lblPortableDesc);
+
+            btnAddSecretAccount = new DarkButton();
+            btnAddSecretAccount.Kind = DarkButtonKind.Primary;
+            btnAddSecretAccount.Text = "+ เพิ่มบัญชี / รหัสผ่าน";
+            btnAddSecretAccount.Location = new Point(14, 84);
+            btnAddSecretAccount.Size = new Size(176, 34);
+            btnAddSecretAccount.Font = new Font("Leelawadee UI", 9f, FontStyle.Bold);
+            btnAddSecretAccount.Click += delegate { OnAddSecretAccountClick(); };
+            cardCloudPortable.Controls.Add(btnAddSecretAccount);
+
+            btnExportVaultFile = new DarkButton();
+            btnExportVaultFile.Kind = DarkButtonKind.Secondary;
+            btnExportVaultFile.Text = "ส่งออกไฟล์ .rmvault";
+            btnExportVaultFile.Location = new Point(198, 84);
+            btnExportVaultFile.Size = new Size(172, 34);
+            btnExportVaultFile.Click += delegate { OnExportPortableVaultClick(); };
+            cardCloudPortable.Controls.Add(btnExportVaultFile);
+
+            btnImportVaultFile = new DarkButton();
+            btnImportVaultFile.Kind = DarkButtonKind.Secondary;
+            btnImportVaultFile.Text = "นำเข้าไฟล์ .rmvault";
+            btnImportVaultFile.Location = new Point(378, 84);
+            btnImportVaultFile.Size = new Size(172, 34);
+            btnImportVaultFile.Click += delegate { OnImportPortableVaultClick(); };
+            cardCloudPortable.Controls.Add(btnImportVaultFile);
+
+            lblCloudStatusLog = new Label();
+            lblCloudStatusLog.Location = new Point(14, 128);
+            lblCloudStatusLog.Size = new Size(536, 64);
+            lblCloudStatusLog.Font = new Font("Leelawadee UI", 8.7f);
+            lblCloudStatusLog.ForeColor = DarkTheme.Muted;
+            lblCloudStatusLog.Text = "พร้อมใช้งาน — คุณสามารถล็อกอินบัญชีคลาวด์เพื่อซิงก์ทุกเครื่อง หรือส่งออกไฟล์ .rmvault พกพาได้ทันที";
+            cardCloudPortable.Controls.Add(lblCloudStatusLog);
+        }
+
+        // ---------------------------- Account Secrets & Cloud Vault Logic ----------------------------
+
+        void OnEditAccountSecretsClick()
+        {
+            int idx = lstAccounts.SelectedIndex;
+            if (idx < 0 || idx >= accounts.Count)
+            {
+                if (accounts.Count == 0)
+                {
+                    OnAddSecretAccountClick();
+                    return;
+                }
+                ShowMessage("กรุณาคลิกเลือกบัญชีที่ต้องการดู/แก้ไขรหัสผ่านและโน้ตก่อน",
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            RobloxAccount current = accounts[idx];
+            using (AccountSecretsDialog dlg = new AccountSecretsDialog(current))
+            {
+                if (dlg.ShowDialog(this) != DialogResult.OK || dlg.ResultAccount == null) return;
+                accounts[idx] = dlg.ResultAccount;
+                string err;
+                accountStore.Save(accounts, out err);
+                RefreshAccountsList();
+                UpdateCloudUiState();
+                ScheduleCloudAutoSync();
+                lblLaunchStatus.Text = "บันทึกรหัสผ่าน/โน้ตของ " + dlg.ResultAccount.DisplayLabel() + " แล้ว";
+                lblLaunchStatus.ForeColor = DarkTheme.Success;
+            }
+        }
+
+        void OnAddSecretAccountClick()
+        {
+            using (AccountSecretsDialog dlg = new AccountSecretsDialog(null))
+            {
+                if (dlg.ShowDialog(this) != DialogResult.OK || dlg.ResultAccount == null) return;
+                RobloxAccount added = dlg.ResultAccount;
+                AccountStore.UpsertAccount(accounts, added);
+                string err;
+                accountStore.Save(accounts, out err);
+                RefreshAccountsList();
+                UpdateCloudUiState();
+                ScheduleCloudAutoSync();
+                SetCloudStatus("เพิ่มบัญชี " + added.DisplayLabel() + " เข้าคลังข้อมูลแล้ว", DarkTheme.Success);
+            }
+        }
+
+        void SetCloudStatus(string text, Color color)
+        {
+            if (lblCloudStatusLog == null) return;
+            lblCloudStatusLog.ForeColor = color;
+            lblCloudStatusLog.Text = text ?? "";
+        }
+
+        void UpdateCloudUiState()
+        {
+            if (pnlCloudLoggedIn == null || pnlCloudLoggedOut == null) return;
+            bool loggedIn = cloudSession != null && cloudSession.IsValid();
+            pnlCloudLoggedIn.Visible = loggedIn;
+            pnlCloudLoggedOut.Visible = !loggedIn;
+
+            if (loggedIn)
+            {
+                lblCloudAccountInfo.Text = "เข้าสู่ระบบแล้ว: " + cloudSession.Username + " (Rev #" + cloudSession.LastRevision + ")";
+                string syncTime = string.IsNullOrEmpty(cloudSession.LastSyncUtc) ? "ยังไม่เคยซิงก์" : cloudSession.LastSyncUtc;
+                lblCloudSyncDetail.Text = "ข้อมูลบนเครื่อง: " + accounts.Count + " บัญชี • " + presetStore.Count + " Preset • ซิงก์ล่าสุด: " + syncTime;
+            }
+
+            bool canAct = !cloudBusy;
+            if (btnCloudLogin != null) btnCloudLogin.Enabled = canAct;
+            if (btnCloudRegister != null) btnCloudRegister.Enabled = canAct;
+            if (btnCloudSyncNow != null) btnCloudSyncNow.Enabled = canAct && loggedIn;
+            if (btnCloudPush != null) btnCloudPush.Enabled = canAct && loggedIn;
+            if (btnCloudPull != null) btnCloudPull.Enabled = canAct && loggedIn;
+            if (btnCloudLogout != null) btnCloudLogout.Enabled = canAct && loggedIn;
+            if (btnCloudChangePass != null) btnCloudChangePass.Enabled = canAct && loggedIn;
+            if (btnCloudRevokeOthers != null) btnCloudRevokeOthers.Enabled = canAct && loggedIn;
+            if (txtCloudServer != null) txtCloudServer.Enabled = canAct && !loggedIn;
+        }
+
+        void ScheduleCloudAutoSync()
+        {
+            if (loadingSettings || !enginesStarted) return;
+            if (cloudSession == null || !cloudSession.IsValid()) return;
+            if (!AppSettings.Current.CloudAutoSync) return;
+            if (cloudAutoSyncTimer != null)
+            {
+                cloudAutoSyncTimer.Stop();
+                cloudAutoSyncTimer.Start();
+            }
+        }
+
+        void TriggerAutoCloudPushIfEnabled()
+        {
+            if (cloudBusy || cloudSession == null || !cloudSession.IsValid()) return;
+            if (!AppSettings.Current.CloudAutoSync) return;
+            OnCloudPushClick(true);
+        }
+
+        void StartStartupCloudCheck()
+        {
+            if (cloudSession == null || !cloudSession.IsValid() || !AppSettings.Current.CloudAutoSync) return;
+            CloudSession snapSession = cloudSession;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                try
+                {
+                    Thread.Sleep(1800);
+                    VaultPayload pulled;
+                    int rev;
+                    string updatedAt;
+                    bool exists, unauth;
+                    string err;
+                    if (!CloudVaultClient.PullVault(snapSession, out pulled, out rev, out updatedAt, out exists, out unauth, out err))
+                        return;
+                    if (!exists || rev <= snapSession.LastRevision) return;
+
+                    SafeUiInvoke(delegate
+                    {
+                        if (IsDisposed || cloudBusy || cloudSession == null) return;
+                        ApplyCloudVaultPayload(pulled, true);
+                        cloudSession.LastRevision = rev;
+                        cloudSession.LastSyncUtc = updatedAt;
+                        if (cloudRememberSession) CloudSessionStore.Save(cloudSession);
+                        UpdateCloudUiState();
+                        SetCloudStatus("ซิงก์ข้อมูลล่าสุดจากคลาวด์อัตโนมัติแล้ว (Rev #" + rev + ")", DarkTheme.Success);
+                    });
+                }
+                catch { }
+            });
+        }
+
+        void OnOpenWebVaultClick()
+        {
+            string raw = (txtCloudServer.Text ?? "").Trim();
+            if (string.IsNullOrEmpty(raw) && cloudSession != null) raw = cloudSession.ServerUrl;
+            string err;
+            string url = CloudVaultClient.NormalizeServerUrl(raw, out err);
+            if (url == null)
+            {
+                ShowMessage(err ?? "กรุณากรอก URL เซิร์ฟเวอร์ Cloud Vault ก่อน", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            try { Process.Start(url); }
+            catch (Exception ex)
+            {
+                ShowMessage("เปิดเบราว์เซอร์ไม่สำเร็จ: " + ex.Message, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        }
+
+        void OnCloudAuthClick(bool isRegister)
+        {
+            if (cloudBusy) return;
+            string serverUrl = (txtCloudServer.Text ?? "").Trim();
+            string username = (txtCloudUser.Text ?? "").Trim();
+            string password = txtCloudPass.Text ?? "";
+            bool remember = chkCloudRemember.Checked;
+
+            string checkErr;
+            if (CloudVaultClient.NormalizeServerUrl(serverUrl, out checkErr) == null)
+            {
+                ShowMessage(checkErr, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            if (!CloudVaultClient.ValidateCredentialsInput(username, password, out checkErr))
+            {
+                ShowMessage(checkErr, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            if (isRegister)
+            {
+                DialogResult warn = ShowMessage(
+                    "สำคัญมาก (Zero-Knowledge E2EE):\n" +
+                    "รหัสผ่านหลักของคุณจะถูกใช้เข้ารหัสข้อมูลทั้งหมดบนเครื่องก่อนส่งขึ้นคลาวด์\n" +
+                    "เซิร์ฟเวอร์ไม่มีรหัสผ่านของคุณ — หากลืมรหัสผ่านหลักจะไม่สามารถกู้คืนข้อมูลได้\n\n" +
+                    "ยืนยันการสร้างบัญชี \"" + username + "\" ใช่หรือไม่?",
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Information);
+                if (warn != DialogResult.Yes) return;
+            }
+
+            cloudBusy = true;
+            UpdateCloudUiState();
+            SetCloudStatus(isRegister ? "กำลังสร้างกุญแจเข้ารหัสและสมัครบัญชี..." : "กำลังตรวจสอบรหัสผ่านและเชื่อมต่อคลาวด์...", DarkTheme.Text);
+
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                CloudSession sess;
+                int cloudRev = 0;
+                string err;
+                bool ok = isRegister
+                    ? CloudVaultClient.Register(serverUrl, username, password, out sess, out err)
+                    : CloudVaultClient.Login(serverUrl, username, password, out sess, out cloudRev, out err);
+
+                SafeUiInvoke(delegate
+                {
+                    cloudBusy = false;
+                    if (!ok || sess == null)
+                    {
+                        UpdateCloudUiState();
+                        SetCloudStatus(err ?? "เข้าสู่ระบบไม่สำเร็จ", DarkTheme.Danger);
+                        ShowMessage(err ?? "เข้าสู่ระบบไม่สำเร็จ", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        return;
+                    }
+
+                    txtCloudPass.Text = "";
+                    cloudSession = sess;
+                    cloudRememberSession = remember;
+                    AppSettings.Current.CloudServerUrl = sess.ServerUrl;
+                    AppSettings.SaveSoon();
+                    if (remember) CloudSessionStore.Save(sess);
+                    else CloudSessionStore.Clear();
+
+                    UpdateCloudUiState();
+                    if (isRegister)
+                    {
+                        SetCloudStatus("สร้างบัญชี " + sess.Username + " สำเร็จ! กำลังสำรองข้อมูลเครื่องนี้ขึ้นคลาวด์...", DarkTheme.Success);
+                        if (accounts.Count > 0 || presetStore.Count > 0)
+                            OnCloudPushClick(true);
+                    }
+                    else if (cloudRev > 0)
+                    {
+                        SetCloudStatus("เข้าสู่ระบบสำเร็จ! กำลังดึงข้อมูลจากคลาวด์ (Rev #" + cloudRev + ")...", DarkTheme.Accent);
+                        OnCloudPullClick(false);
+                    }
+                    else
+                    {
+                        SetCloudStatus("เข้าสู่ระบบสำเร็จ (บัญชีนี้ยังไม่มีข้อมูลบนคลาวด์ — กด \"อัปโหลดขึ้นคลาวด์\" เพื่อเริ่มสำรอง)", DarkTheme.Success);
+                    }
+                });
+            });
+        }
+
+        void OnCloudLogoutClick()
+        {
+            if (cloudBusy || cloudSession == null) return;
+            CloudSession old = cloudSession;
+            cloudSession = null;
+            cloudRememberSession = false;
+            if (cloudAutoSyncTimer != null) cloudAutoSyncTimer.Stop();
+            CloudSessionStore.Clear();
+            UpdateCloudUiState();
+            SetCloudStatus("ออกจากระบบบัญชีคลาวด์แล้ว (ข้อมูลที่โหลดมาแล้วบนเครื่องยังคงอยู่)", DarkTheme.Muted);
+
+            ThreadPool.QueueUserWorkItem(delegate { CloudVaultClient.Logout(old); });
+        }
+
+        void OnCloudSmartSyncClick()
+        {
+            if (cloudBusy || cloudSession == null || !cloudSession.IsValid()) return;
+            CloudSession sess = cloudSession;
+            VaultPayload localSnapshot = VaultPayload.FromLocalState(accounts, presetStore.GetAll(), AppSettings.Current);
+
+            cloudBusy = true;
+            UpdateCloudUiState();
+            SetCloudStatus("กำลังซิงก์ข้อมูลสองทางกับคลาวด์ (เข้ารหัส E2EE)...", DarkTheme.Text);
+
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                VaultPayload cloudPayload;
+                int cloudRev;
+                string cloudUpdated;
+                bool exists, unauth;
+                string pullErr;
+                if (!CloudVaultClient.PullVault(sess, out cloudPayload, out cloudRev, out cloudUpdated, out exists, out unauth, out pullErr))
+                {
+                    SafeUiInvoke(delegate
+                    {
+                        cloudBusy = false;
+                        if (unauth) HandleCloudUnauthorized();
+                        UpdateCloudUiState();
+                        SetCloudStatus(pullErr ?? "ซิงก์ไม่สำเร็จ", DarkTheme.Danger);
+                        ShowMessage(pullErr ?? "ซิงก์ไม่สำเร็จ", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    });
+                    return;
+                }
+
+                VaultPayload merged = new VaultPayload();
+                if (exists && cloudPayload != null)
+                {
+                    merged.Accounts = VaultPayload.MergeAccounts(localSnapshot.Accounts, cloudPayload.Accounts);
+                    merged.Presets = VaultPayload.MergePresets(localSnapshot.Presets, cloudPayload.Presets);
+                    merged.Settings = localSnapshot.Settings ?? cloudPayload.Settings;
+                }
+                else
+                {
+                    merged = localSnapshot;
+                }
+
+                int newRev;
+                string pushedAt;
+                bool conflict, pushUnauth;
+                int conflictRev;
+                string pushErr;
+                bool pushOk = CloudVaultClient.PushVault(sess, merged, cloudRev, false, out newRev, out pushedAt, out conflict, out conflictRev, out pushUnauth, out pushErr);
+
+                SafeUiInvoke(delegate
+                {
+                    cloudBusy = false;
+                    if (!pushOk)
+                    {
+                        if (pushUnauth) HandleCloudUnauthorized();
+                        UpdateCloudUiState();
+                        SetCloudStatus(pushErr ?? "อัปโหลดหลังรวมข้อมูลไม่สำเร็จ", DarkTheme.Danger);
+                        ShowMessage(pushErr ?? "อัปโหลดหลังรวมข้อมูลไม่สำเร็จ", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        return;
+                    }
+
+                    ApplyCloudVaultPayload(merged, false);
+                    sess.LastRevision = newRev;
+                    sess.LastSyncUtc = pushedAt;
+                    if (cloudRememberSession) CloudSessionStore.Save(sess);
+                    UpdateCloudUiState();
+                    SetCloudStatus("ซิงก์สำเร็จ! รวมข้อมูลทั้งสองฝั่งแล้ว (" + accounts.Count + " บัญชี, " + presetStore.Count + " Preset, Rev #" + newRev + ")", DarkTheme.Success);
+                });
+            });
+        }
+
+        void OnCloudPushClick(bool silent)
+        {
+            if (cloudBusy || cloudSession == null || !cloudSession.IsValid()) return;
+            CloudSession sess = cloudSession;
+            VaultPayload snapshot = VaultPayload.FromLocalState(accounts, presetStore.GetAll(), AppSettings.Current);
+            int expectedRev = sess.LastRevision;
+
+            cloudBusy = true;
+            UpdateCloudUiState();
+            if (!silent) SetCloudStatus("กำลังเข้ารหัสและอัปโหลดข้อมูลขึ้นคลาวด์...", DarkTheme.Text);
+
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                int newRev;
+                string updatedAt;
+                bool conflict, unauth;
+                int conflictRev;
+                string err;
+                bool ok = CloudVaultClient.PushVault(sess, snapshot, expectedRev, false, out newRev, out updatedAt, out conflict, out conflictRev, out unauth, out err);
+
+                SafeUiInvoke(delegate
+                {
+                    cloudBusy = false;
+                    if (ok)
+                    {
+                        sess.LastRevision = newRev;
+                        sess.LastSyncUtc = updatedAt;
+                        if (cloudRememberSession) CloudSessionStore.Save(sess);
+                        UpdateCloudUiState();
+                        SetCloudStatus("อัปโหลดขึ้นคลาวด์เรียบร้อย (Rev #" + newRev + " • " + accounts.Count + " บัญชี)", DarkTheme.Success);
+                        return;
+                    }
+
+                    if (unauth) HandleCloudUnauthorized();
+                    UpdateCloudUiState();
+
+                    if (conflict && !silent)
+                    {
+                        DialogResult r = ShowMessage(
+                            "ข้อมูลบนคลาวด์ถูกแก้ไขจากเครื่องอื่นแล้ว (Cloud Rev #" + conflictRev + " / เครื่องนี้ Rev #" + expectedRev + ")\n\n" +
+                            "• กด Yes = รวมข้อมูลทั้งสองฝั่งแล้วซิงก์ใหม่ (แนะนำ — ข้อมูลไม่หาย)\n" +
+                            "• กด No = เขียนทับคลาวด์ด้วยข้อมูลเครื่องนี้\n" +
+                            "• กด Cancel = ยกเลิก",
+                            MessageBoxButtons.YesNoCancel, MessageBoxIcon.Warning);
+                        if (r == DialogResult.Yes)
+                        {
+                            OnCloudSmartSyncClick();
+                        }
+                        else if (r == DialogResult.No)
+                        {
+                            ForcePushCloudVault(snapshot);
+                        }
+                        return;
+                    }
+
+                    SetCloudStatus(err ?? "อัปโหลดขึ้นคลาวด์ไม่สำเร็จ", DarkTheme.Warning);
+                    if (!silent)
+                        ShowMessage(err ?? "อัปโหลดขึ้นคลาวด์ไม่สำเร็จ", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                });
+            });
+        }
+
+        void ForcePushCloudVault(VaultPayload snapshot)
+        {
+            if (cloudBusy || cloudSession == null || !cloudSession.IsValid()) return;
+            CloudSession sess = cloudSession;
+            cloudBusy = true;
+            UpdateCloudUiState();
+            SetCloudStatus("กำลังเขียนทับข้อมูลบนคลาวด์...", DarkTheme.Text);
+
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                int newRev;
+                string updatedAt;
+                bool conflict, unauth;
+                int conflictRev;
+                string err;
+                bool ok = CloudVaultClient.PushVault(sess, snapshot, sess.LastRevision, true, out newRev, out updatedAt, out conflict, out conflictRev, out unauth, out err);
+
+                SafeUiInvoke(delegate
+                {
+                    cloudBusy = false;
+                    if (ok)
+                    {
+                        sess.LastRevision = newRev;
+                        sess.LastSyncUtc = updatedAt;
+                        if (cloudRememberSession) CloudSessionStore.Save(sess);
+                        UpdateCloudUiState();
+                        SetCloudStatus("เขียนทับข้อมูลบนคลาวด์เรียบร้อย (Rev #" + newRev + ")", DarkTheme.Success);
+                    }
+                    else
+                    {
+                        if (unauth) HandleCloudUnauthorized();
+                        UpdateCloudUiState();
+                        SetCloudStatus(err ?? "เขียนทับไม่สำเร็จ", DarkTheme.Danger);
+                        ShowMessage(err ?? "เขียนทับไม่สำเร็จ", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    }
+                });
+            });
+        }
+
+        void OnCloudPullClick(bool silent)
+        {
+            if (cloudBusy || cloudSession == null || !cloudSession.IsValid()) return;
+            CloudSession sess = cloudSession;
+            cloudBusy = true;
+            UpdateCloudUiState();
+            if (!silent) SetCloudStatus("กำลังดึงและถอดรหัสข้อมูลจากคลาวด์...", DarkTheme.Text);
+
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                VaultPayload pulled;
+                int rev;
+                string updatedAt;
+                bool exists, unauth;
+                string err;
+                bool ok = CloudVaultClient.PullVault(sess, out pulled, out rev, out updatedAt, out exists, out unauth, out err);
+
+                SafeUiInvoke(delegate
+                {
+                    cloudBusy = false;
+                    if (!ok)
+                    {
+                        if (unauth) HandleCloudUnauthorized();
+                        UpdateCloudUiState();
+                        SetCloudStatus(err ?? "ดึงข้อมูลจากคลาวด์ไม่สำเร็จ", DarkTheme.Danger);
+                        if (!silent) ShowMessage(err ?? "ดึงข้อมูลจากคลาวด์ไม่สำเร็จ", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        return;
+                    }
+
+                    if (!exists || pulled == null)
+                    {
+                        UpdateCloudUiState();
+                        SetCloudStatus("ยังไม่มีข้อมูลเก็บไว้บนคลาวด์ — กด \"อัปโหลดขึ้นคลาวด์\" เพื่อเริ่มบันทึก", DarkTheme.Muted);
+                        return;
+                    }
+
+                    bool merge = false;
+                    if (!silent && (accounts.Count > 0 || presetStore.Count > 0))
+                    {
+                        DialogResult r = ShowMessage(
+                            "พบข้อมูลบนคลาวด์: " + pulled.Accounts.Count + " บัญชี, " + pulled.Presets.Count + " Preset (Rev #" + rev + ")\n\n" +
+                            "• กด Yes = รวมกับข้อมูลในเครื่องนี้ (Merge — ไม่ลบบัญชีเดิมในเครื่อง)\n" +
+                            "• กด No = แทนที่ข้อมูลในเครื่องนี้ด้วยข้อมูลจากคลาวด์ทั้งหมด\n" +
+                            "• กด Cancel = ยกเลิก",
+                            MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+                        if (r == DialogResult.Cancel)
+                        {
+                            UpdateCloudUiState();
+                            return;
+                        }
+                        merge = (r == DialogResult.Yes);
+                    }
+
+                    ApplyCloudVaultPayload(pulled, merge);
+                    sess.LastRevision = rev;
+                    sess.LastSyncUtc = updatedAt;
+                    if (cloudRememberSession) CloudSessionStore.Save(sess);
+                    UpdateCloudUiState();
+                    SetCloudStatus("ดึงข้อมูลจากคลาวด์สำเร็จ! (" + accounts.Count + " บัญชี, " + presetStore.Count + " Preset, Rev #" + rev + ")", DarkTheme.Success);
+                });
+            });
+        }
+
+        void ApplyCloudVaultPayload(VaultPayload payload, bool mergeWithLocal)
+        {
+            if (payload == null) return;
+
+            if (mergeWithLocal)
+            {
+                accounts = VaultPayload.MergeAccounts(accounts, payload.Accounts);
+            }
+            else
+            {
+                accounts = new List<RobloxAccount>(payload.Accounts ?? new List<RobloxAccount>());
+            }
+            string accErr;
+            accountStore.Save(accounts, out accErr);
+
+            List<GamePreset> targetPresets = mergeWithLocal
+                ? VaultPayload.MergePresets(presetStore.GetAll(), payload.Presets)
+                : (payload.Presets ?? new List<GamePreset>());
+            string preErr;
+            presetStore.ReplaceAll(targetPresets, out preErr);
+
+            if (payload.Settings != null && payload.Settings.Count > 0)
+            {
+                bool prevLoading = loadingSettings;
+                loadingSettings = true;
+                try
+                {
+                    AppSettings.Current.ApplyFromCloudDictionary(payload.Settings);
+                    ApplyLoadedSettings(AppSettings.Current);
+                }
+                finally
+                {
+                    loadingSettings = prevLoading;
+                }
+                AppSettings.Save();
+            }
+
+            RefreshAccountsList();
+            RefreshPresetsUi(null);
+            UpdateLauncherUi();
+        }
+
+        void HandleCloudUnauthorized()
+        {
+            cloudSession = null;
+            cloudRememberSession = false;
+            CloudSessionStore.Clear();
+            if (cloudAutoSyncTimer != null) cloudAutoSyncTimer.Stop();
+        }
+
+        void OnCloudChangePasswordClick()
+        {
+            if (cloudBusy || cloudSession == null || !cloudSession.IsValid()) return;
+            using (CloudChangePasswordDialog dlg = new CloudChangePasswordDialog())
+            {
+                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                CloudSession sess = cloudSession;
+                VaultPayload snapshot = VaultPayload.FromLocalState(accounts, presetStore.GetAll(), AppSettings.Current);
+                string curPw = dlg.CurrentPassword;
+                string newPw = dlg.NewPassword;
+
+                cloudBusy = true;
+                UpdateCloudUiState();
+                SetCloudStatus("กำลังเข้ารหัส Vault ใหม่ด้วยรหัสผ่านหลักใหม่...", DarkTheme.Text);
+
+                ThreadPool.QueueUserWorkItem(delegate
+                {
+                    string err;
+                    bool ok = CloudVaultClient.ChangeMasterPassword(sess, curPw, newPw, snapshot, out err);
+                    SafeUiInvoke(delegate
+                    {
+                        cloudBusy = false;
+                        if (ok)
+                        {
+                            if (cloudRememberSession) CloudSessionStore.Save(sess);
+                            UpdateCloudUiState();
+                            SetCloudStatus("เปลี่ยนรหัสผ่านหลักเรียบร้อย และออกจากระบบอุปกรณ์อื่นทั้งหมดแล้ว", DarkTheme.Success);
+                            ShowMessage("เปลี่ยนรหัสผ่านหลักและเข้ารหัส Vault ใหม่เรียบร้อยแล้ว", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        }
+                        else
+                        {
+                            UpdateCloudUiState();
+                            SetCloudStatus(err ?? "เปลี่ยนรหัสผ่านหลักไม่สำเร็จ", DarkTheme.Danger);
+                            ShowMessage(err ?? "เปลี่ยนรหัสผ่านหลักไม่สำเร็จ", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        }
+                    });
+                });
+            }
+        }
+
+        void OnCloudRevokeOthersClick()
+        {
+            if (cloudBusy || cloudSession == null || !cloudSession.IsValid()) return;
+            if (ShowMessage("ต้องการออกจากระบบบนคอมพิวเตอร์และเบราว์เซอร์เครื่องอื่นทั้งหมดใช่หรือไม่?",
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
+                return;
+
+            CloudSession sess = cloudSession;
+            cloudBusy = true;
+            UpdateCloudUiState();
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                string err;
+                bool ok = CloudVaultClient.RevokeOtherSessions(sess, out err);
+                SafeUiInvoke(delegate
+                {
+                    cloudBusy = false;
+                    UpdateCloudUiState();
+                    SetCloudStatus(ok ? "ออกจากระบบอุปกรณ์อื่นทั้งหมดแล้ว" : (err ?? "ดำเนินการไม่สำเร็จ"),
+                        ok ? DarkTheme.Success : DarkTheme.Warning);
+                });
+            });
+        }
+
+        void OnExportPortableVaultClick()
+        {
+            using (VaultPasswordPromptDialog pwDlg = new VaultPasswordPromptDialog(
+                "ตั้งรหัสผ่านไฟล์สำรอง .rmvault",
+                "กรอกรหัสผ่านสำหรับเข้ารหัสไฟล์ .rmvault (อย่างน้อย 8 ตัวอักษร):",
+                true))
+            {
+                if (pwDlg.ShowDialog(this) != DialogResult.OK) return;
+
+                using (SaveFileDialog sfd = new SaveFileDialog())
+                {
+                    sfd.Title = "บันทึกไฟล์ RobloxMulti Vault (.rmvault)";
+                    sfd.Filter = "RobloxMulti Encrypted Vault (*.rmvault)|*.rmvault|JSON Files (*.json)|*.json";
+                    sfd.FileName = "robloxmulti-vault-" + DateTime.Now.ToString("yyyyMMdd") + ".rmvault";
+                    if (sfd.ShowDialog(this) != DialogResult.OK) return;
+
+                    try
+                    {
+                        VaultPayload payload = VaultPayload.FromLocalState(accounts, presetStore.GetAll(), AppSettings.Current);
+                        string bundleJson = VaultCrypto.ExportPortableBundle(payload, pwDlg.Password, VaultCrypto.DefaultKdfIterations);
+                        File.WriteAllText(sfd.FileName, bundleJson, new UTF8Encoding(false));
+                        SetCloudStatus("ส่งออกไฟล์เข้ารหัส .rmvault สำเร็จ: " + Path.GetFileName(sfd.FileName), DarkTheme.Success);
+                        ShowMessage("ส่งออกไฟล์สำรองเข้ารหัส AES-256 เรียบร้อยแล้ว!\nนำไปเปิดใน RobloxMulti เครื่องอื่นหรือหน้า Web Vault ได้ทันที",
+                            MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    }
+                    catch (Exception ex)
+                    {
+                        SetCloudStatus("ส่งออกไฟล์ไม่สำเร็จ: " + ex.Message, DarkTheme.Danger);
+                        ShowMessage("ส่งออกไฟล์ไม่สำเร็จ: " + ex.Message, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    }
+                }
+            }
+        }
+
+        void OnImportPortableVaultClick()
+        {
+            using (OpenFileDialog ofd = new OpenFileDialog())
+            {
+                ofd.Title = "เลือกไฟล์ RobloxMulti Vault (.rmvault)";
+                ofd.Filter = "RobloxMulti Encrypted Vault (*.rmvault;*.json)|*.rmvault;*.json|All Files (*.*)|*.*";
+                if (ofd.ShowDialog(this) != DialogResult.OK) return;
+
+                using (VaultPasswordPromptDialog pwDlg = new VaultPasswordPromptDialog(
+                    "ปลดล็อกไฟล์ .rmvault",
+                    "กรอกรหัสผ่านหลักของไฟล์ .rmvault นี้เพื่อถอดรหัส:",
+                    false))
+                {
+                    if (pwDlg.ShowDialog(this) != DialogResult.OK) return;
+
+                    try
+                    {
+                        string text = File.ReadAllText(ofd.FileName, Encoding.UTF8);
+                        VaultPayload imported = VaultCrypto.ImportPortableBundle(text, pwDlg.Password);
+                        bool merge = false;
+                        if (accounts.Count > 0 || presetStore.Count > 0)
+                        {
+                            DialogResult r = ShowMessage(
+                                "ถอดรหัสสำเร็จ! พบ " + imported.Accounts.Count + " บัญชี, " + imported.Presets.Count + " Preset\n\n" +
+                                "• กด Yes = รวมกับข้อมูลในเครื่องนี้ (Merge)\n" +
+                                "• กด No = แทนที่ข้อมูลในเครื่องนี้ทั้งหมด\n" +
+                                "• กด Cancel = ยกเลิก",
+                                MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+                            if (r == DialogResult.Cancel) return;
+                            merge = (r == DialogResult.Yes);
+                        }
+
+                        ApplyCloudVaultPayload(imported, merge);
+                        UpdateCloudUiState();
+                        ScheduleCloudAutoSync();
+                        SetCloudStatus("นำเข้าไฟล์ .rmvault สำเร็จ (" + accounts.Count + " บัญชี, " + presetStore.Count + " Preset)", DarkTheme.Success);
+                    }
+                    catch (Exception ex)
+                    {
+                        SetCloudStatus("นำเข้าไฟล์ไม่สำเร็จ: " + ex.Message, DarkTheme.Danger);
+                        ShowMessage("นำเข้าไฟล์ไม่สำเร็จ: " + ex.Message, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    }
+                }
+            }
+        }
+
         void RefreshMonitorList(bool resetSelection)
         {
             if (cmbArrangeMonitor == null) return;
@@ -1885,6 +2906,8 @@ namespace RobloxMulti
                         return;
                     }
                     RefreshPresetsUi(dlg.Result.Id);
+                    UpdateCloudUiState();
+                    ScheduleCloudAutoSync();
                     showingSelectedAccountNote = true;
                     lblLaunchStatus.ForeColor = DarkTheme.Success;
                     lblLaunchStatus.Text = "บันทึก Preset \"" + dlg.Result.DisplayLabel() + "\" แล้ว";
@@ -1912,6 +2935,8 @@ namespace RobloxMulti
                         return;
                     }
                     RefreshPresetsUi(dlg.Result.Id);
+                    UpdateCloudUiState();
+                    ScheduleCloudAutoSync();
                     showingSelectedAccountNote = true;
                     lblLaunchStatus.ForeColor = DarkTheme.Success;
                     lblLaunchStatus.Text = "อัปเดต Preset \"" + dlg.Result.DisplayLabel() + "\" แล้ว";
@@ -1940,6 +2965,8 @@ namespace RobloxMulti
                 return;
             }
             RefreshPresetsUi(null);
+            UpdateCloudUiState();
+            ScheduleCloudAutoSync();
             showingSelectedAccountNote = true;
             lblLaunchStatus.ForeColor = DarkTheme.Muted;
             lblLaunchStatus.Text = "ลบ Preset \"" + current.DisplayLabel() + "\" แล้ว";
@@ -2161,6 +3188,7 @@ namespace RobloxMulti
             UpdateUi(true);
             timer.Start();
             StartSilentUpdateCheck();
+            StartStartupCloudCheck();
         }
 
         void SafeUiInvoke(MethodInvoker action)
@@ -2686,7 +3714,12 @@ namespace RobloxMulti
                 {
                     AccountRowItem row = new AccountRowItem();
                     row.Account = acc;
-                    if (launcher != null)
+                    if (!acc.HasCookie())
+                    {
+                        row.BadgeText = "เฉพาะรหัสผ่าน";
+                        row.BadgeKind = 2;
+                    }
+                    else if (launcher != null)
                         launcher.GetAccountBadge(acc.UserId, out row.BadgeText, out row.BadgeKind);
                     else
                     {
@@ -2714,7 +3747,15 @@ namespace RobloxMulti
                 if (row == null || row.Account == null) continue;
                 string txt;
                 int kind;
-                launcher.GetAccountBadge(row.Account.UserId, out txt, out kind);
+                if (!row.Account.HasCookie())
+                {
+                    txt = "เฉพาะรหัสผ่าน";
+                    kind = 2;
+                }
+                else
+                {
+                    launcher.GetAccountBadge(row.Account.UserId, out txt, out kind);
+                }
                 if (row.BadgeText != txt || row.BadgeKind != kind)
                 {
                     row.BadgeText = txt;
@@ -2967,6 +4008,8 @@ namespace RobloxMulti
                     accountStore.Save(accounts, out saveErr);
                     SaveSelectedAccountIds();
                     RefreshAccountsList();
+                    UpdateCloudUiState();
+                    ScheduleCloudAutoSync();
                     lblLaunchStatus.Text = "เพิ่มบัญชีแล้ว (Quick Sign-In): " + captured.DisplayLabel() +
                         (saveErr != null ? " (" + saveErr + ")" : "");
                     return;
@@ -3113,6 +4156,8 @@ namespace RobloxMulti
                     accountStore.Save(accounts, out saveErr);
                     SaveSelectedAccountIds();
                     RefreshAccountsList();
+                    UpdateCloudUiState();
+                    ScheduleCloudAutoSync();
                     lblLaunchStatus.Text = "เพิ่มบัญชีแล้ว (Edge): " + captured.DisplayLabel() +
                         (saveErr != null ? " (" + saveErr + ")" : "");
                 }
@@ -3225,6 +4270,8 @@ namespace RobloxMulti
                     accountStore.Save(accounts, out saveErr);
                     SaveSelectedAccountIds();
                     RefreshAccountsList();
+                    UpdateCloudUiState();
+                    ScheduleCloudAutoSync();
                     lblLaunchStatus.Text = "เพิ่มบัญชีแล้ว: " + validated.DisplayLabel() +
                         (saveErr != null ? " (" + saveErr + ")" : "");
                 }
@@ -3251,6 +4298,8 @@ namespace RobloxMulti
             accountStore.Save(accounts, out err);
             SaveSelectedAccountIds();
             RefreshAccountsList();
+            UpdateCloudUiState();
+            ScheduleCloudAutoSync();
             lblLaunchStatus.Text = "ลบบัญชี " + target.DisplayLabel() + " แล้ว";
         }
 
@@ -3268,13 +4317,20 @@ namespace RobloxMulti
             Thread t = new Thread(delegate()
             {
                 int okCount = 0;
+                int noCookieCount = 0;
                 List<string> expired = new List<string>();
                 foreach (RobloxAccount a in copy)
                 {
+                    if (!a.HasCookie())
+                    {
+                        noCookieCount++;
+                        continue;
+                    }
                     RobloxAccount fresh;
                     string err;
                     if (RobloxHttp.ValidateCookie(a.Cookie, out fresh, out err))
                     {
+                        a.UserId = fresh.UserId;
                         a.Username = fresh.Username;
                         a.DisplayName = fresh.DisplayName;
                         a.LastValidatedUtcTicks = fresh.LastValidatedUtcTicks;
@@ -3295,9 +4351,11 @@ namespace RobloxMulti
                             string saveErr;
                             accountStore.Save(accounts, out saveErr);
                             RefreshAccountsList();
+                            int checkedCount = copy.Count - noCookieCount;
+                            string extra = noCookieCount > 0 ? (" • เฉพาะรหัสผ่าน " + noCookieCount) : "";
                             lblLaunchStatus.Text = expired.Count == 0
-                                ? "บัญชีทั้งหมดใช้งานได้ปกติ (" + okCount + "/" + copy.Count + ")"
-                                : "ใช้งานได้ " + okCount + "/" + copy.Count + " • หมดอายุ: " + string.Join(", ", expired.ToArray());
+                                ? ("บัญชีที่มี Cookie ใช้งานได้ปกติ (" + okCount + "/" + checkedCount + ")" + extra)
+                                : ("ใช้งานได้ " + okCount + "/" + checkedCount + extra + " • หมดอายุ: " + string.Join(", ", expired.ToArray()));
                         }));
                     }
                 }
@@ -3310,13 +4368,23 @@ namespace RobloxMulti
         void OnLaunchSelectedAccounts()
         {
             List<RobloxAccount> selected = new List<RobloxAccount>();
+            int skippedNoCookie = 0;
             foreach (RobloxAccount acc in accounts)
             {
-                if (acc != null && acc.Checked) selected.Add(acc);
+                if (acc == null || !acc.Checked) continue;
+                if (!acc.HasCookie())
+                {
+                    skippedNoCookie++;
+                    continue;
+                }
+                selected.Add(acc);
             }
             if (selected.Count == 0)
             {
-                MessageBox.Show(this, "กรุณาติ๊กเลือกบัญชีอย่างน้อย 1 บัญชี", "RobloxMulti",
+                string msg = skippedNoCookie > 0
+                    ? "บัญชีที่ติ๊กไว้ยังไม่มี Cookie (มีเฉพาะรหัสผ่านในคลัง)\nกดปุ่ม \"รหัส/โน้ต\" เพื่อคัดลอกรหัสผ่าน แล้วล็อกอินผ่าน Edge หรือ Quick Sign-In ก่อนเปิดเกมครับ"
+                    : "กรุณาติ๊กเลือกบัญชีอย่างน้อย 1 บัญชี";
+                MessageBox.Show(this, msg, "RobloxMulti",
                     MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
@@ -3649,6 +4717,12 @@ namespace RobloxMulti
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
             timer.Stop();
+            if (cloudAutoSyncTimer != null)
+            {
+                cloudAutoSyncTimer.Stop();
+                cloudAutoSyncTimer.Dispose();
+                cloudAutoSyncTimer = null;
+            }
             AppSettings.Shutdown();
             if (launcher != null)
             {
