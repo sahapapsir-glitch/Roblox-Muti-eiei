@@ -272,7 +272,7 @@ namespace RobloxMulti
             }
             Rectangle tr = new Rectangle(textX, 0, Math.Max(4, Width - textX - 12), Height);
             TextRenderer.DrawText(g, Text ?? "", Font, tr, fg,
-                TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPrefix);
+                TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         }
     }
 
@@ -628,6 +628,11 @@ namespace RobloxMulti
                 e.Graphics.DrawLine(pen, r.X + 3, r.Y + 7, r.X + 6, r.Y + 10);
                 e.Graphics.DrawLine(pen, r.X + 6, r.Y + 10, r.X + 11, r.Y + 4);
             }
+        }
+        protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e)
+        {
+            e.ArrowColor = (e.Item != null && !e.Item.Enabled) ? DarkTheme.Muted : DarkTheme.Text;
+            base.OnRenderArrow(e);
         }
     }
 }
