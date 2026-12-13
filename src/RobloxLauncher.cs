@@ -644,6 +644,46 @@ namespace RobloxMulti
         }
     }
 
+    internal sealed class LaunchedAccountInfo
+    {
+        public int Pid { get; private set; }
+        public long UserId { get; private set; }
+        public string Username { get; private set; }
+        public string DisplayName { get; private set; }
+        public string DisplayLabel { get; private set; }
+        public string WindowTitle { get; private set; }
+        public int LaunchOrder { get; private set; }
+        public DateTime LaunchTimeUtc { get; private set; }
+
+        public LaunchedAccountInfo(int pid, RobloxAccount account, int launchOrder, DateTime launchTimeUtc)
+        {
+            Pid = pid;
+            UserId = account != null ? account.UserId : 0;
+            Username = account != null ? (account.Username ?? "") : "";
+            DisplayName = account != null ? (account.DisplayName ?? "") : "";
+            DisplayLabel = account != null ? account.DisplayLabel() : "";
+            WindowTitle = FormatWindowTitle(DisplayName, Username, UserId);
+            LaunchOrder = launchOrder;
+            LaunchTimeUtc = launchTimeUtc;
+        }
+
+        static string FormatWindowTitle(string displayName, string username, long userId)
+        {
+            string dn = (displayName ?? "").Trim();
+            string un = (username ?? "").Trim();
+            if (!string.IsNullOrEmpty(dn) && !string.IsNullOrEmpty(un))
+            {
+                if (string.Equals(dn, un, StringComparison.OrdinalIgnoreCase))
+                    return "Roblox — " + dn;
+                return "Roblox — " + dn + " (@" + un + ")";
+            }
+            if (!string.IsNullOrEmpty(dn)) return "Roblox — " + dn;
+            if (!string.IsNullOrEmpty(un)) return "Roblox — @" + un;
+            if (userId > 0) return "Roblox — ID " + userId;
+            return "Roblox";
+        }
+    }
+
     internal sealed class RobloxLauncherEngine : IDisposable
     {
         sealed class TrackedSession
@@ -671,6 +711,7 @@ namespace RobloxMulti
 
         readonly List<TrackedSession> sessions = new List<TrackedSession>();
         readonly HashSet<string> claimedLogs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        readonly Dictionary<int, LaunchedAccountInfo> pidToAccount = new Dictionary<int, LaunchedAccountInfo>();
 
         volatile bool autoRejoin = true;
         volatile int staggerSeconds = 7;
@@ -680,6 +721,13 @@ namespace RobloxMulti
         long btCounter = 1;
         int currentGeneration = 1;
         DateTime nextLaunchAllowedUtc = DateTime.MinValue;
+        int launchSequence;
+        bool batchHasPending;
+        bool batchLaunchedAny;
+        int completedBatchCount;
+
+        public event Action<int, LaunchedAccountInfo> ProcessLaunched;
+        public event Action LaunchBatchCompleted;
 
         public RobloxLauncherEngine()
         {
@@ -696,6 +744,109 @@ namespace RobloxMulti
         }
         public bool QueueActive { get { return queueActive; } }
         public string Status { get { return status; } }
+        public int CompletedBatchCount { get { lock (sync) { return completedBatchCount; } } }
+
+        public Dictionary<int, LaunchedAccountInfo> GetPidAccountSnapshot()
+        {
+            lock (sync)
+            {
+                return new Dictionary<int, LaunchedAccountInfo>(pidToAccount);
+            }
+        }
+
+        public Dictionary<int, string> GetPidTitleSnapshot()
+        {
+            Dictionary<int, string> titles = new Dictionary<int, string>();
+            lock (sync)
+            {
+                foreach (KeyValuePair<int, LaunchedAccountInfo> kv in pidToAccount)
+                {
+                    if (kv.Value != null && !string.IsNullOrEmpty(kv.Value.WindowTitle))
+                        titles[kv.Key] = kv.Value.WindowTitle;
+                }
+            }
+            return titles;
+        }
+
+        public List<int> GetOrderedPids(IList<long> accountUserIdOrder)
+        {
+            List<LaunchedAccountInfo> list = new List<LaunchedAccountInfo>();
+            lock (sync)
+            {
+                foreach (LaunchedAccountInfo info in pidToAccount.Values)
+                {
+                    if (info != null && info.Pid > 0)
+                        list.Add(info);
+                }
+            }
+            if (list.Count == 0) return new List<int>();
+
+            Dictionary<long, int> rankByUserId = new Dictionary<long, int>();
+            if (accountUserIdOrder != null)
+            {
+                for (int i = 0; i < accountUserIdOrder.Count; i++)
+                {
+                    long uid = accountUserIdOrder[i];
+                    if (!rankByUserId.ContainsKey(uid))
+                        rankByUserId[uid] = i;
+                }
+            }
+
+            list.Sort(delegate(LaunchedAccountInfo a, LaunchedAccountInfo b)
+            {
+                int ra;
+                if (!rankByUserId.TryGetValue(a.UserId, out ra)) ra = int.MaxValue;
+                int rb;
+                if (!rankByUserId.TryGetValue(b.UserId, out rb)) rb = int.MaxValue;
+                int cmp = ra.CompareTo(rb);
+                if (cmp != 0) return cmp;
+                cmp = a.LaunchOrder.CompareTo(b.LaunchOrder);
+                if (cmp != 0) return cmp;
+                return a.Pid.CompareTo(b.Pid);
+            });
+
+            List<int> pids = new List<int>(list.Count);
+            for (int i = 0; i < list.Count; i++)
+                pids.Add(list[i].Pid);
+            return pids;
+        }
+
+        public List<int> GetActiveSessionPids()
+        {
+            List<int> pids = new List<int>();
+            lock (sync)
+            {
+                foreach (TrackedSession s in sessions)
+                {
+                    if (s.Active && !s.LaunchPending && s.Pid > 0)
+                        pids.Add(s.Pid);
+                }
+            }
+            return pids;
+        }
+
+        public void PrunePidMap(ICollection<int> alivePids)
+        {
+            if (alivePids == null) return;
+            HashSet<int> alive = new HashSet<int>(alivePids);
+            lock (sync)
+            {
+                List<int> dead = null;
+                foreach (int pid in pidToAccount.Keys)
+                {
+                    if (!alive.Contains(pid))
+                    {
+                        if (dead == null) dead = new List<int>();
+                        dead.Add(pid);
+                    }
+                }
+                if (dead != null)
+                {
+                    for (int i = 0; i < dead.Count; i++)
+                        pidToAccount.Remove(dead[i]);
+                }
+            }
+        }
 
         public void GetAccountBadge(long userId, out string label, out int kind)
         {
@@ -748,6 +899,7 @@ namespace RobloxMulti
             lock (sync)
             {
                 DateTime now = DateTime.UtcNow;
+                int added = 0;
                 foreach (RobloxAccount acc in accounts)
                 {
                     if (acc == null || string.IsNullOrEmpty(acc.Cookie)) continue;
@@ -765,6 +917,12 @@ namespace RobloxMulti
                     ts.NextRetryUtc = now;
                     ts.LastNote = "รอคิวเปิดเกม...";
                     sessions.Add(ts);
+                    added++;
+                }
+                if (added > 0)
+                {
+                    if (!batchHasPending) batchLaunchedAny = false;
+                    batchHasPending = true;
                 }
                 queueActive = sessions.Count > 0;
                 status = "เข้าคิวเปิดเกม " + accounts.Count + " บัญชี...";
@@ -784,6 +942,8 @@ namespace RobloxMulti
                 }
                 sessions.Clear();
                 claimedLogs.Clear();
+                batchHasPending = false;
+                batchLaunchedAny = false;
                 queueActive = false;
                 status = "หยุดคิวและ Auto-Rejoin แล้ว";
             }
@@ -874,13 +1034,16 @@ namespace RobloxMulti
                 string vipErr;
                 if (!RobloxServerResolver.ResolveVipTarget(spec, s.Account.Cookie, out vipErr))
                 {
+                    bool batchDone;
                     lock (sync)
                     {
                         s.LaunchPending = false;
                         s.Active = false;
                         s.LastNote = vipErr;
+                        batchDone = CheckBatchCompletedLocked();
                     }
                     status = "เปิด VIP ไม่สำเร็จ (" + s.Account.DisplayLabel() + "): " + vipErr;
+                    if (batchDone) RaiseLaunchBatchCompleted();
                     return;
                 }
                 // Share resolved PlaceId/LinkCode/AccessCode with sibling queued VIP sessions
@@ -901,13 +1064,16 @@ namespace RobloxMulti
             string ticket, ticketErr;
             if (!RobloxServerResolver.FetchAuthTicket(s.Account.Cookie, spec.PlaceId, out ticket, out ticketErr))
             {
+                bool batchDone;
                 lock (sync)
                 {
                     s.LaunchPending = false;
                     s.Active = false;
                     s.LastNote = ticketErr;
+                    batchDone = CheckBatchCompletedLocked();
                 }
                 status = s.Account.DisplayLabel() + ": " + ticketErr;
+                if (batchDone) RaiseLaunchBatchCompleted();
                 return;
             }
 
@@ -949,16 +1115,21 @@ namespace RobloxMulti
             }
             catch (Exception ex)
             {
+                bool batchDone;
                 lock (sync)
                 {
                     s.LaunchPending = false;
                     s.Active = false;
                     s.LastNote = "เปิด RobloxPlayerBeta.exe ไม่สำเร็จ: " + ex.Message;
+                    batchDone = CheckBatchCompletedLocked();
                 }
+                if (batchDone) RaiseLaunchBatchCompleted();
                 return;
             }
 
             DateTime launchedAt = DateTime.UtcNow;
+            LaunchedAccountInfo launchedInfo = null;
+            bool completedBatch = false;
             lock (sync)
             {
                 s.Pid = pid;
@@ -969,7 +1140,17 @@ namespace RobloxMulti
                 s.LaunchPending = false;
                 s.LastNote = "เปิดแล้ว (PID " + pid + ")";
                 nextLaunchAllowedUtc = launchedAt.AddSeconds(staggerSeconds);
+                if (pid > 0 && s.Account != null)
+                {
+                    launchSequence++;
+                    launchedInfo = new LaunchedAccountInfo(pid, s.Account, launchSequence, launchedAt);
+                    pidToAccount[pid] = launchedInfo;
+                    if (batchHasPending) batchLaunchedAny = true;
+                }
+                completedBatch = CheckBatchCompletedLocked();
             }
+            if (launchedInfo != null) RaiseProcessLaunched(pid, launchedInfo);
+            if (completedBatch) RaiseLaunchBatchCompleted();
         }
 
         void MonitorSession(TrackedSession s, bool rejoinOn, DateTime now)
@@ -994,6 +1175,7 @@ namespace RobloxMulti
             {
                 lock (sync)
                 {
+                    if (!alive && s.Pid > 0) pidToAccount.Remove(s.Pid);
                     s.Active = false;
                     s.LastNote = logRes.Reason;
                 }
@@ -1004,7 +1186,12 @@ namespace RobloxMulti
             {
                 if (!rejoinOn)
                 {
-                    lock (sync) { s.Active = false; s.LastNote = logRes.Reason; }
+                    lock (sync)
+                    {
+                        if (!alive && s.Pid > 0) pidToAccount.Remove(s.Pid);
+                        s.Active = false;
+                        s.LastNote = logRes.Reason;
+                    }
                     return;
                 }
                 if (alive) TerminateStalePid(s.Pid);
@@ -1024,13 +1211,23 @@ namespace RobloxMulti
                     logRes.Action == DisconnectAction.StopJoinedElsewhere ||
                     logRes.Action == DisconnectAction.StopNoAccess)
                 {
-                    lock (sync) { s.Active = false; s.LastNote = logRes.Reason; }
+                    lock (sync)
+                    {
+                        if (s.Pid > 0) pidToAccount.Remove(s.Pid);
+                        s.Active = false;
+                        s.LastNote = logRes.Reason;
+                    }
                     return;
                 }
 
                 if (!rejoinOn)
                 {
-                    lock (sync) { s.Active = false; s.LastNote = "เกมปิดตัวลง"; }
+                    lock (sync)
+                    {
+                        if (s.Pid > 0) pidToAccount.Remove(s.Pid);
+                        s.Active = false;
+                        s.LastNote = "เกมปิดตัวลง";
+                    }
                     return;
                 }
                 ScheduleRejoin(s, "เกมปิดตัวกะทันหัน (Rejoin อัตโนมัติ)", now);
@@ -1041,6 +1238,7 @@ namespace RobloxMulti
         {
             lock (sync)
             {
+                if (s.Pid > 0) pidToAccount.Remove(s.Pid);
                 if (!s.Active || s.Generation != currentGeneration) return;
                 if (!s.Connected) s.ConsecutiveRapidFailures++;
                 else s.ConsecutiveRapidFailures = 0;
@@ -1059,6 +1257,38 @@ namespace RobloxMulti
                 s.LaunchPending = true;
                 s.NextRetryUtc = now.AddSeconds(10);
                 s.LastNote = reason + " (ครั้งที่ " + s.RejoinCount + ")";
+            }
+        }
+
+        bool CheckBatchCompletedLocked()
+        {
+            if (!batchHasPending) return false;
+            foreach (TrackedSession ts in sessions)
+            {
+                if (ts.Active && ts.LaunchPending) return false;
+            }
+            batchHasPending = false;
+            if (!batchLaunchedAny) return false;
+            batchLaunchedAny = false;
+            completedBatchCount++;
+            return true;
+        }
+
+        void RaiseProcessLaunched(int pid, LaunchedAccountInfo info)
+        {
+            Action<int, LaunchedAccountInfo> handler = ProcessLaunched;
+            if (handler != null)
+            {
+                try { handler(pid, info); } catch { }
+            }
+        }
+
+        void RaiseLaunchBatchCompleted()
+        {
+            Action handler = LaunchBatchCompleted;
+            if (handler != null)
+            {
+                try { handler(); } catch { }
             }
         }
 

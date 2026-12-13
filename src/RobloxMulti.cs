@@ -1,4 +1,4 @@
-﻿// RobloxMulti - Windows 11 Dark Dashboard (Multi-Instance, Quick Sign-In/Edge Login, VIP/Normal Launcher, Auto-Rejoin, Anti-AFK, RAM & PC Resource Saver)
+// RobloxMulti - Windows 11 Dark Dashboard (Multi-Instance, Quick Sign-In/Edge Login, Presets, Window Grid, VIP/Normal Launcher, Auto-Rejoin, Anti-AFK, RAM & PC Resource Saver)
 // C# 5 compatible (builds with .NET Framework csc.exe v4.0.30319). Zero NuGet, zero CS1690 public primitive fields.
 using System;
 using System.Collections.Generic;
@@ -10,7 +10,7 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("RobloxMulti")]
 [assembly: System.Reflection.AssemblyProduct("RobloxMulti")]
-[assembly: System.Reflection.AssemblyVersion("1.4.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.5.0.0")]
 
 namespace RobloxMulti
 {
@@ -19,17 +19,35 @@ namespace RobloxMulti
         const string SelfMutexName = "Local\\RobloxMulti_Tool_SingleInstance_8F3A2C";
 
         [STAThread]
-        static void Main()
+        static void Main(string[] args)
         {
             RobloxHttp.EnsureTls12();
+
+            bool startInTrayArg = false;
+            if (args != null)
+            {
+                for (int i = 0; i < args.Length; i++)
+                {
+                    string a = (args[i] ?? "").Trim();
+                    if (string.Equals(a, "--tray", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(a, "/tray", StringComparison.OrdinalIgnoreCase))
+                    {
+                        startInTrayArg = true;
+                        break;
+                    }
+                }
+            }
 
             bool createdNew;
             Mutex self = new Mutex(true, SelfMutexName, out createdNew);
             if (!createdNew)
             {
-                MessageBox.Show(
-                    "RobloxMulti กำลังทำงานอยู่แล้ว (ดูที่ไอคอนในถาดระบบมุมขวาล่าง)\n\nRobloxMulti is already running (check the system tray).",
-                    "RobloxMulti", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                if (!startInTrayArg)
+                {
+                    MessageBox.Show(
+                        "RobloxMulti กำลังทำงานอยู่แล้ว (ดูที่ไอคอนในถาดระบบมุมขวาล่าง)\n\nRobloxMulti is already running (check the system tray).",
+                        "RobloxMulti", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
                 self.Dispose();
                 return;
             }
@@ -38,7 +56,7 @@ namespace RobloxMulti
             Application.SetCompatibleTextRenderingDefault(false);
             try
             {
-                Application.Run(new MainForm());
+                Application.Run(new MainForm(startInTrayArg));
             }
             finally
             {
@@ -65,8 +83,10 @@ namespace RobloxMulti
         static readonly int[] IntervalChoices = new int[] { 10, 14, 15, 17 };
         static readonly int[] AutoMinChoices = new int[] { 0, 15, 30, 60 };
         static readonly int[] StaggerChoices = new int[] { 5, 7, 10, 15 };
+        static readonly int[] ArrangeColChoices = new int[] { 0, 2, 3, 4 };
 
         readonly AccountStore accountStore = new AccountStore();
+        readonly GamePresetStore presetStore = new GamePresetStore();
         List<RobloxAccount> accounts = new List<RobloxAccount>();
 
         AntiAfkEngine antiAfk;
@@ -90,6 +110,7 @@ namespace RobloxMulti
         SidebarButton navAfk;
         SidebarButton navRam;
         SidebarButton navResource;
+        SidebarButton navWindowSettings;
         Label lblSidebarHint;
 
         DarkCard cardInstanceStatus;
@@ -101,6 +122,7 @@ namespace RobloxMulti
         DoubleBufferedPanel pageAfk;
         DoubleBufferedPanel pageRam;
         DoubleBufferedPanel pageResource;
+        DoubleBufferedPanel pageWindowSettings;
 
         // Page 1: Accounts & Launcher
         DarkCard cardAccounts;
@@ -115,6 +137,12 @@ namespace RobloxMulti
         DarkAccountListBox lstAccounts;
 
         DarkCard cardLaunch;
+        Label lblPreset;
+        DarkComboBox cmbPreset;
+        DarkButton btnLaunchPreset;
+        DarkButton btnSavePreset;
+        DarkButton btnEditPreset;
+        DarkButton btnDeletePreset;
         RadioButton rbNormal;
         RadioButton rbVip;
         CheckBox chkAutoRejoin;
@@ -169,14 +197,44 @@ namespace RobloxMulti
         Label lblResourceStatus;
         DarkButton btnEconomyXml;
 
+        // Page 5: Window Arrange & App Settings
+        DarkCard cardWindows;
+        Label lblWindowsTitle;
+        Label lblArrangeCols;
+        DarkComboBox cmbArrangeCols;
+        Label lblArrangeMonitor;
+        DarkComboBox cmbArrangeMonitor;
+        CheckBox chkRenameWindows;
+        CheckBox chkAutoArrange;
+        DarkButton btnArrangeGrid;
+        DarkButton btnArrangeCascade;
+        DarkButton btnRestoreAll;
+        Label lblWindowsStatus;
+
+        DarkCard cardAppSettings;
+        Label lblAppSettingsTitle;
+        CheckBox chkStartWithWindows;
+        CheckBox chkStartMinimizedToTray;
+        Label lblSettingsNote;
+
         ToolTip tip;
         NotifyIcon tray;
+        ToolStripMenuItem trayPresetsMenu;
+        ToolStripMenuItem trayArrangeMenu;
         ToolStripMenuItem trayAfkToggle;
         ToolStripMenuItem trayNudgeNow;
         ToolStripMenuItem trayResourceToggle;
         ToolStripMenuItem trayTrimRamNow;
         System.Windows.Forms.Timer timer;
 
+        bool suppressInitialShow;
+        bool enginesStarted;
+        bool loadingSettings;
+        int currentPageIndex;
+        int lastHandledBatchCount;
+        bool autoArrangePending;
+        List<int> autoArrangeTargetPids;
+        DateTime autoArrangeDeadlineUtc;
         bool reallyExit;
         bool balloonShown;
         bool syncingAfkToggle;
@@ -188,18 +246,28 @@ namespace RobloxMulti
         bool showingSelectedAccountNote;
         Icon appIcon;
 
-        public MainForm()
+        public MainForm(bool startInTrayArg)
         {
-            Text = "RobloxMulti v1.4 — หลายหน้าต่าง • Quick Sign-In • Anti-AFK • ปรับ RAM";
+            AppSettings loadedSettings = AppSettings.Load();
+            this.suppressInitialShow = startInTrayArg || loadedSettings.StartMinimizedToTray;
+
+            Text = "RobloxMulti v1.5.0 — หลายหน้าต่าง • Preset • จัดหน้าต่าง • Anti-AFK • ปรับ RAM";
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(760, 560);
+            ClientSize = new Size(780, 604);
             BackColor = DarkTheme.Bg;
             ForeColor = DarkTheme.Text;
             Font = new Font("Leelawadee UI", 9.5f);
             AutoScaleMode = AutoScaleMode.Font;
             DoubleBuffered = true;
+
+            Point savedLoc;
+            if (loadedSettings.TryGetWindowLocation(Size, out savedLoc))
+            {
+                StartPosition = FormStartPosition.Manual;
+                Location = savedLoc;
+            }
 
             appIcon = CreateAppIcon();
             Icon = appIcon;
@@ -210,18 +278,116 @@ namespace RobloxMulti
             resourceSaver = new ResourceSaverEngine(antiAfk);
             launcher = new RobloxLauncherEngine();
 
-            BuildHeader();
-            BuildSidebar();
-            BuildStatusStrip();
-            BuildPages();
-            BuildTray();
-
-            SelectPage(0);
-            LoadSavedAccounts();
+            loadingSettings = true;
+            try
+            {
+                BuildHeader();
+                BuildSidebar();
+                BuildStatusStrip();
+                BuildPages();
+                BuildTray();
+                ApplyLoadedSettings(loadedSettings);
+                LoadSavedAccounts();
+                LoadSavedPresets();
+            }
+            finally
+            {
+                loadingSettings = false;
+            }
 
             timer = new System.Windows.Forms.Timer();
             timer.Interval = 1000;
             timer.Tick += delegate { OnTick(); };
+        }
+
+        void ApplyLoadedSettings(AppSettings s)
+        {
+            if (s == null) return;
+
+            // General / Startup
+            bool runEnabled = StartupManager.IsEnabled();
+            if (runEnabled) StartupManager.RefreshPathIfEnabled();
+            s.StartWithWindows = runEnabled;
+            chkStartWithWindows.Checked = runEnabled;
+            chkStartMinimizedToTray.Checked = s.StartMinimizedToTray;
+
+            // Anti-AFK
+            chkAfkEnabled.Checked = s.AfkEnabled;
+            trayAfkToggle.Checked = s.AfkEnabled;
+            antiAfk.Enabled = s.AfkEnabled;
+
+            int intervalIdx = AppSettings.IndexOfChoice(IntervalChoices, s.AfkIntervalMinutes, 1);
+            cmbInterval.SelectedIndex = intervalIdx;
+            antiAfk.IntervalMinutes = IntervalChoices[intervalIdx];
+
+            chkIncludeMin.Checked = s.AfkIncludeMinimized;
+            antiAfk.IncludeMinimized = s.AfkIncludeMinimized;
+
+            chkKeepAwake.Checked = s.AfkPreventSleep;
+            antiAfk.KeepAwake = s.AfkPreventSleep;
+
+            // RAM
+            int ramIdx = AppSettings.SafeIndex(s.RamMode, cmbRamMode.Items.Count, (int)RamMode.Cap1536MB);
+            cmbRamMode.SelectedIndex = ramIdx;
+            resourceSaver.RamMode = (RamMode)ramIdx;
+
+            chkSkipFgRam.Checked = s.RamSkipForeground;
+            resourceSaver.SkipForegroundRam = s.RamSkipForeground;
+
+            // Resource Saver
+            chkResourceEnabled.Checked = s.ResourceSaverEnabled;
+            trayResourceToggle.Checked = s.ResourceSaverEnabled;
+            resourceSaver.Enabled = s.ResourceSaverEnabled;
+
+            int cpuIdx = AppSettings.SafeIndex(s.CpuPriority, cmbCpuPriority.Items.Count, (int)CpuPriorityPreset.BelowNormal);
+            cmbCpuPriority.SelectedIndex = cpuIdx;
+            resourceSaver.CpuPriority = (CpuPriorityPreset)cpuIdx;
+
+            chkEcoQoS.Checked = s.EcoQoS;
+            resourceSaver.EcoQoS = s.EcoQoS;
+
+            int affIdx = AppSettings.SafeIndex(s.Affinity, cmbAffinity.Items.Count, 0);
+            cmbAffinity.SelectedIndex = affIdx;
+            resourceSaver.Affinity = (AffinityPreset)affIdx;
+
+            int autoMinIdx = AppSettings.IndexOfChoice(AutoMinChoices, s.AutoMinimizeSeconds, 2);
+            cmbAutoMin.SelectedIndex = autoMinIdx;
+            resourceSaver.AutoMinimizeSeconds = AutoMinChoices[autoMinIdx];
+
+            chkBoostFg.Checked = s.BoostActiveWindow;
+            resourceSaver.BoostForegroundWindow = s.BoostActiveWindow;
+
+            // Launcher
+            rbVip.Checked = s.LaunchVipMode;
+            rbNormal.Checked = !s.LaunchVipMode;
+            UpdateServerModeLabels();
+            if (s.LaunchVipMode)
+            {
+                txtServerInput.Text = s.LastVipLink ?? "";
+                txtJobId.Text = s.LastVipLinkCode ?? "";
+            }
+            else
+            {
+                txtServerInput.Text = s.LastGameInput ?? "";
+                txtJobId.Text = s.LastJobId ?? "";
+            }
+
+            int delayIdx = AppSettings.IndexOfChoice(StaggerChoices, s.LaunchDelaySeconds, 1);
+            cmbStagger.SelectedIndex = delayIdx;
+            launcher.StaggerSeconds = StaggerChoices[delayIdx];
+
+            chkAutoRejoin.Checked = s.AutoRejoin;
+            launcher.AutoRejoin = s.AutoRejoin;
+
+            // Window Arrange
+            int colIdx = AppSettings.IndexOfChoice(ArrangeColChoices, s.ArrangeColumns, 0);
+            cmbArrangeCols.SelectedIndex = colIdx;
+            cmbArrangeMonitor.SelectedIndex = AppSettings.SafeIndex(s.ArrangeMonitorIndex, cmbArrangeMonitor.Items.Count, 0);
+            chkRenameWindows.Checked = s.RenameWindowsToAccount;
+            chkAutoArrange.Checked = s.AutoArrangeAfterLaunch;
+
+            // Restore last page
+            SelectPage(AppSettings.SafeIndex(s.LastPage, 5, 0));
         }
 
         protected override void OnHandleCreated(EventArgs e)
@@ -230,11 +396,33 @@ namespace RobloxMulti
             DarkTheme.ApplyDarkTitleBar(this);
         }
 
+        protected override void OnLocationChanged(EventArgs e)
+        {
+            base.OnLocationChanged(e);
+            if (!loadingSettings && enginesStarted && IsHandleCreated && Visible && WindowState == FormWindowState.Normal)
+            {
+                AppSettings.Current.SetWindowLocation(Location);
+                AppSettings.SaveSoon();
+            }
+        }
+
+        protected override void SetVisibleCore(bool value)
+        {
+            if (suppressInitialShow && value)
+            {
+                suppressInitialShow = false;
+                value = false;
+                if (!IsHandleCreated) CreateHandle();
+                BeginInvoke(new MethodInvoker(delegate { InitializeRuntime(false); }));
+            }
+            base.SetVisibleCore(value);
+        }
+
         void BuildHeader()
         {
             pnlHeader = new DoubleBufferedPanel();
             pnlHeader.Location = new Point(0, 0);
-            pnlHeader.Size = new Size(760, 60);
+            pnlHeader.Size = new Size(780, 60);
             pnlHeader.BackColor = DarkTheme.HeaderBg;
             pnlHeader.Paint += delegate(object s, PaintEventArgs pe)
             {
@@ -253,28 +441,28 @@ namespace RobloxMulti
             lblTitle = new Label();
             lblTitle.Text = "RobloxMulti";
             lblTitle.Location = new Point(56, 10);
-            lblTitle.Size = new Size(124, 24);
+            lblTitle.Size = new Size(128, 24);
             lblTitle.Font = new Font("Leelawadee UI", 12.5f, FontStyle.Bold);
             lblTitle.ForeColor = DarkTheme.Text;
             pnlHeader.Controls.Add(lblTitle);
 
             lblSub = new Label();
-            lblSub.Text = "v1.4 • Win11 Dashboard";
+            lblSub.Text = "v1.5.0 • Win11 Dashboard";
             lblSub.Location = new Point(56, 34);
-            lblSub.Size = new Size(130, 18);
+            lblSub.Size = new Size(134, 18);
             lblSub.Font = new Font("Leelawadee UI", 8.2f);
             lblSub.ForeColor = DarkTheme.Muted;
             pnlHeader.Controls.Add(lblSub);
 
             pillStatus = new PillBadge();
-            pillStatus.Location = new Point(192, 17);
+            pillStatus.Location = new Point(202, 17);
             pillStatus.Size = new Size(116, 26);
             pillStatus.Font = new Font("Leelawadee UI", 9f, FontStyle.Bold);
             pillStatus.Text = "กำลังตรวจสอบ";
             pnlHeader.Controls.Add(pillStatus);
 
             pillScreens = new PillBadge();
-            pillScreens.Location = new Point(314, 17);
+            pillScreens.Location = new Point(324, 17);
             pillScreens.Size = new Size(94, 26);
             pillScreens.DotColor = DarkTheme.Accent;
             pillScreens.PillBg = DarkTheme.SoftNeutralBg;
@@ -283,8 +471,8 @@ namespace RobloxMulti
             pnlHeader.Controls.Add(pillScreens);
 
             pillRam = new PillBadge();
-            pillRam.Location = new Point(414, 17);
-            pillRam.Size = new Size(104, 26);
+            pillRam.Location = new Point(424, 17);
+            pillRam.Size = new Size(106, 26);
             pillRam.DotColor = DarkTheme.Warning;
             pillRam.PillBg = DarkTheme.SoftNeutralBg;
             pillRam.Font = new Font("Leelawadee UI", 9f);
@@ -294,8 +482,8 @@ namespace RobloxMulti
             btnKill = new DarkButton();
             btnKill.Kind = DarkButtonKind.Danger;
             btnKill.Text = "ปิด Roblox ทั้งหมด";
-            btnKill.Location = new Point(526, 14);
-            btnKill.Size = new Size(114, 32);
+            btnKill.Location = new Point(544, 14);
+            btnKill.Size = new Size(116, 32);
             btnKill.Font = new Font("Leelawadee UI", 8.8f, FontStyle.Bold);
             btnKill.Click += delegate { KillAllRoblox(true); };
             tip.SetToolTip(btnKill, "ปิดโปรเซส RobloxPlayerBeta.exe ทั้งหมดทันที");
@@ -304,7 +492,7 @@ namespace RobloxMulti
             btnHide = new DarkButton();
             btnHide.Kind = DarkButtonKind.Ghost;
             btnHide.Text = "ซ่อน";
-            btnHide.Location = new Point(646, 14);
+            btnHide.Location = new Point(666, 14);
             btnHide.Size = new Size(52, 32);
             btnHide.Click += delegate { HideToTray(); };
             tip.SetToolTip(btnHide, "ซ่อนหน้าต่างไปที่ถาดระบบ (System Tray)");
@@ -313,7 +501,7 @@ namespace RobloxMulti
             btnExit = new DarkButton();
             btnExit.Kind = DarkButtonKind.Ghost;
             btnExit.Text = "ออก";
-            btnExit.Location = new Point(704, 14);
+            btnExit.Location = new Point(724, 14);
             btnExit.Size = new Size(44, 32);
             btnExit.Click += delegate { ExitApp(); };
             tip.SetToolTip(btnExit, "ปิดโปรแกรมและคืนค่า Windows/Mutex ทั้งหมด");
@@ -324,7 +512,7 @@ namespace RobloxMulti
         {
             pnlSidebar = new DoubleBufferedPanel();
             pnlSidebar.Location = new Point(0, 60);
-            pnlSidebar.Size = new Size(176, 500);
+            pnlSidebar.Size = new Size(188, 544);
             pnlSidebar.BackColor = DarkTheme.SidebarBg;
             pnlSidebar.Paint += delegate(object s, PaintEventArgs pe)
             {
@@ -337,10 +525,11 @@ namespace RobloxMulti
             navAfk = MakeNavButton("กันหลุด AFK", "◎", 64, 1);
             navRam = MakeNavButton("ปรับแรม (RAM)", "▤", 112, 2);
             navResource = MakeNavButton("ประหยัด PC", "⚡", 160, 3);
+            navWindowSettings = MakeNavButton("จัดหน้าต่าง / ตั้งค่า", "▦", 208, 4);
 
             lblSidebarHint = new Label();
-            lblSidebarHint.Location = new Point(14, 412);
-            lblSidebarHint.Size = new Size(148, 74);
+            lblSidebarHint.Location = new Point(14, 456);
+            lblSidebarHint.Size = new Size(160, 74);
             lblSidebarHint.Font = new Font("Leelawadee UI", 8.2f);
             lblSidebarHint.ForeColor = DarkTheme.Muted;
             lblSidebarHint.Text = "ภายนอก 100% ปลอดภัย\n• ไม่ inject / ไม่แก้ไฟล์เกม\n• DPAPI เข้ารหัสในเครื่อง\n• กด X เพื่อซ่อนถาดระบบ";
@@ -353,8 +542,8 @@ namespace RobloxMulti
             b.Text = text;
             b.GlyphText = glyph;
             b.Location = new Point(0, y);
-            b.Size = new Size(175, 42);
-            b.Font = new Font("Leelawadee UI", 9.8f, FontStyle.Bold);
+            b.Size = new Size(187, 42);
+            b.Font = new Font("Leelawadee UI", 9.4f, FontStyle.Bold);
             b.Click += delegate { SelectPage(pageIndex); };
             pnlSidebar.Controls.Add(b);
             return b;
@@ -363,13 +552,13 @@ namespace RobloxMulti
         void BuildStatusStrip()
         {
             cardInstanceStatus = new DarkCard();
-            cardInstanceStatus.Location = new Point(190, 70);
-            cardInstanceStatus.Size = new Size(554, 56);
+            cardInstanceStatus.Location = new Point(202, 70);
+            cardInstanceStatus.Size = new Size(564, 56);
             Controls.Add(cardInstanceStatus);
 
             lblDetail = new Label();
             lblDetail.Location = new Point(14, 8);
-            lblDetail.Size = new Size(428, 40);
+            lblDetail.Size = new Size(438, 40);
             lblDetail.ForeColor = DarkTheme.Muted;
             lblDetail.Font = new Font("Leelawadee UI", 9f);
             lblDetail.Text = "กำลังตรวจสอบสิทธิ์ Multi-Instance...";
@@ -378,7 +567,7 @@ namespace RobloxMulti
             btnRetry = new DarkButton();
             btnRetry.Kind = DarkButtonKind.Secondary;
             btnRetry.Text = "ลองใหม่";
-            btnRetry.Location = new Point(448, 12);
+            btnRetry.Location = new Point(458, 12);
             btnRetry.Size = new Size(92, 32);
             btnRetry.Click += delegate { ActivateSingleton(true); UpdateUi(true); };
             tip.SetToolTip(btnRetry, "ลองจับสิทธิ์ Multi-Instance อีกครั้งหลังจากปิด Roblox เดิมแล้ว");
@@ -388,8 +577,8 @@ namespace RobloxMulti
         void BuildPages()
         {
             pnlPages = new DoubleBufferedPanel();
-            pnlPages.Location = new Point(190, 136);
-            pnlPages.Size = new Size(554, 412);
+            pnlPages.Location = new Point(202, 136);
+            pnlPages.Size = new Size(564, 456);
             pnlPages.BackColor = DarkTheme.Bg;
             Controls.Add(pnlPages);
 
@@ -397,18 +586,20 @@ namespace RobloxMulti
             pageAfk = MakePagePanel();
             pageRam = MakePagePanel();
             pageResource = MakePagePanel();
+            pageWindowSettings = MakePagePanel();
 
             BuildLaunchPage();
             BuildAfkPage();
             BuildRamPage();
             BuildResourcePage();
+            BuildWindowSettingsPage();
         }
 
         DoubleBufferedPanel MakePagePanel()
         {
             DoubleBufferedPanel p = new DoubleBufferedPanel();
             p.Location = new Point(0, 0);
-            p.Size = new Size(554, 412);
+            p.Size = new Size(564, 456);
             p.BackColor = DarkTheme.Bg;
             p.Visible = false;
             pnlPages.Controls.Add(p);
@@ -417,28 +608,40 @@ namespace RobloxMulti
 
         void SelectPage(int index)
         {
+            if (index < 0 || index > 4) index = 0;
+            currentPageIndex = index;
+
             navLaunch.Selected = index == 0;
             navAfk.Selected = index == 1;
             navRam.Selected = index == 2;
             navResource.Selected = index == 3;
+            navWindowSettings.Selected = index == 4;
 
             pageLaunch.Visible = index == 0;
             pageAfk.Visible = index == 1;
             pageRam.Visible = index == 2;
             pageResource.Visible = index == 3;
+            pageWindowSettings.Visible = index == 4;
+
+            if (index == 4) RefreshMonitorList(false);
+            if (!loadingSettings)
+            {
+                AppSettings.Current.LastPage = currentPageIndex;
+                AppSettings.SaveSoon();
+            }
         }
 
         void BuildLaunchPage()
         {
             cardAccounts = new DarkCard();
             cardAccounts.Location = new Point(0, 0);
-            cardAccounts.Size = new Size(554, 214);
+            cardAccounts.Size = new Size(564, 212);
             pageLaunch.Controls.Add(cardAccounts);
 
             lblAccountsTitle = new Label();
             lblAccountsTitle.Text = "บัญชี Roblox (เข้ารหัส DPAPI บนเครื่อง)";
             lblAccountsTitle.Location = new Point(14, 11);
-            lblAccountsTitle.Size = new Size(270, 22);
+            lblAccountsTitle.Size = new Size(280, 22);
             lblAccountsTitle.Font = new Font("Leelawadee UI", 10f, FontStyle.Bold);
             lblAccountsTitle.ForeColor = DarkTheme.Text;
             cardAccounts.Controls.Add(lblAccountsTitle);
@@ -447,7 +650,7 @@ namespace RobloxMulti
             btnSelectAll.Kind = DarkButtonKind.Ghost;
             btnSelectAll.Text = "เลือกทั้งหมด";
             btnSelectAll.Font = new Font("Leelawadee UI", 8.5f);
-            btnSelectAll.Location = new Point(368, 9);
+            btnSelectAll.Location = new Point(378, 9);
             btnSelectAll.Size = new Size(88, 25);
             btnSelectAll.Click += delegate { SetAllAccountsChecked(true); };
             cardAccounts.Controls.Add(btnSelectAll);
@@ -456,7 +659,7 @@ namespace RobloxMulti
             btnDeselectAll.Kind = DarkButtonKind.Ghost;
             btnDeselectAll.Text = "ไม่เลือก";
             btnDeselectAll.Font = new Font("Leelawadee UI", 8.5f);
-            btnDeselectAll.Location = new Point(462, 9);
+            btnDeselectAll.Location = new Point(472, 9);
             btnDeselectAll.Size = new Size(78, 25);
             btnDeselectAll.Click += delegate { SetAllAccountsChecked(false); };
             cardAccounts.Controls.Add(btnDeselectAll);
@@ -465,7 +668,7 @@ namespace RobloxMulti
             btnQuickSignIn.Kind = DarkButtonKind.Primary;
             btnQuickSignIn.Text = "Quick Sign-In (โค้ด 6 หลัก / QR)";
             btnQuickSignIn.Location = new Point(14, 40);
-            btnQuickSignIn.Size = new Size(192, 30);
+            btnQuickSignIn.Size = new Size(196, 30);
             btnQuickSignIn.Font = new Font("Leelawadee UI", 9f, FontStyle.Bold);
             btnQuickSignIn.Click += delegate { OnQuickSignInClick(); };
             tip.SetToolTip(btnQuickSignIn, "ล็อกอินด้วยโค้ด 6 หลักหรือ QR Code จากแอป/เว็บ Roblox");
@@ -474,8 +677,8 @@ namespace RobloxMulti
             btnLoginEdge = new DarkButton();
             btnLoginEdge.Kind = DarkButtonKind.Secondary;
             btnLoginEdge.Text = "ล็อกอินผ่าน Edge";
-            btnLoginEdge.Location = new Point(212, 40);
-            btnLoginEdge.Size = new Size(116, 30);
+            btnLoginEdge.Location = new Point(216, 40);
+            btnLoginEdge.Size = new Size(118, 30);
             btnLoginEdge.Click += delegate { OnLoginEdgeClick(); };
             tip.SetToolTip(btnLoginEdge, "เปิดหน้าต่าง Edge แยกโปรไฟล์ (รองรับรหัสผ่าน, CAPTCHA, 2FA, QR)");
             cardAccounts.Controls.Add(btnLoginEdge);
@@ -483,7 +686,7 @@ namespace RobloxMulti
             btnImportCookie = new DarkButton();
             btnImportCookie.Kind = DarkButtonKind.Secondary;
             btnImportCookie.Text = "ใส่ Cookie";
-            btnImportCookie.Location = new Point(334, 40);
+            btnImportCookie.Location = new Point(340, 40);
             btnImportCookie.Size = new Size(88, 30);
             btnImportCookie.Click += delegate { OnImportCookieClick(); };
             cardAccounts.Controls.Add(btnImportCookie);
@@ -491,8 +694,8 @@ namespace RobloxMulti
             btnRefreshAccounts = new DarkButton();
             btnRefreshAccounts.Kind = DarkButtonKind.Secondary;
             btnRefreshAccounts.Text = "เช็ค";
-            btnRefreshAccounts.Location = new Point(428, 40);
-            btnRefreshAccounts.Size = new Size(58, 30);
+            btnRefreshAccounts.Location = new Point(434, 40);
+            btnRefreshAccounts.Size = new Size(60, 30);
             btnRefreshAccounts.Click += delegate { OnValidateAllAccounts(); };
             tip.SetToolTip(btnRefreshAccounts, "ตรวจสอบว่า Cookie ของทุกบัญชียังใช้งานได้อยู่หรือไม่");
             cardAccounts.Controls.Add(btnRefreshAccounts);
@@ -500,85 +703,154 @@ namespace RobloxMulti
             btnRemoveAccount = new DarkButton();
             btnRemoveAccount.Kind = DarkButtonKind.Danger;
             btnRemoveAccount.Text = "ลบ";
-            btnRemoveAccount.Location = new Point(492, 40);
-            btnRemoveAccount.Size = new Size(48, 30);
+            btnRemoveAccount.Location = new Point(500, 40);
+            btnRemoveAccount.Size = new Size(50, 30);
             btnRemoveAccount.Click += delegate { OnRemoveSelectedAccount(); };
             cardAccounts.Controls.Add(btnRemoveAccount);
 
             lstAccounts = new DarkAccountListBox();
             lstAccounts.Location = new Point(14, 78);
-            lstAccounts.Size = new Size(526, 124);
+            lstAccounts.Size = new Size(536, 122);
             lstAccounts.ItemCheckToggled += OnAccountRowToggled;
             lstAccounts.SelectedIndexChanged += delegate { OnAccountSelectionChanged(); };
             cardAccounts.Controls.Add(lstAccounts);
 
             cardLaunch = new DarkCard();
-            cardLaunch.Location = new Point(0, 224);
-            cardLaunch.Size = new Size(554, 188);
+            cardLaunch.Location = new Point(0, 222);
+            cardLaunch.Size = new Size(564, 234);
+            cardLaunch.Paint += delegate(object s, PaintEventArgs pe)
+            {
+                using (Pen p = new Pen(DarkTheme.CardBorder, 1f))
+                    pe.Graphics.DrawLine(p, 14, 45, cardLaunch.Width - 14, 45);
+            };
             pageLaunch.Controls.Add(cardLaunch);
+
+            // Preset bar (y = 11..39)
+            lblPreset = new Label();
+            lblPreset.Text = "Preset:";
+            lblPreset.Location = new Point(14, 15);
+            lblPreset.Size = new Size(46, 22);
+            lblPreset.ForeColor = DarkTheme.Muted;
+            cardLaunch.Controls.Add(lblPreset);
+
+            cmbPreset = new DarkComboBox();
+            cmbPreset.Location = new Point(62, 11);
+            cmbPreset.Size = new Size(188, 28);
+            cmbPreset.SelectedIndexChanged += delegate { OnPresetSelectionChanged(); };
+            cardLaunch.Controls.Add(cmbPreset);
+
+            btnLaunchPreset = new DarkButton();
+            btnLaunchPreset.Kind = DarkButtonKind.Primary;
+            btnLaunchPreset.Text = "เปิด Preset";
+            btnLaunchPreset.Location = new Point(256, 11);
+            btnLaunchPreset.Size = new Size(76, 28);
+            btnLaunchPreset.Font = new Font("Leelawadee UI", 8.5f, FontStyle.Bold);
+            btnLaunchPreset.Click += delegate { OnLaunchPresetClick(); };
+            tip.SetToolTip(btnLaunchPreset, "เปิดเกมตาม Preset ที่เลือกทันทีในคลิกเดียว");
+            cardLaunch.Controls.Add(btnLaunchPreset);
+
+            btnSavePreset = new DarkButton();
+            btnSavePreset.Kind = DarkButtonKind.Secondary;
+            btnSavePreset.Text = "บันทึกเป็น Preset";
+            btnSavePreset.Location = new Point(338, 11);
+            btnSavePreset.Size = new Size(112, 28);
+            btnSavePreset.Font = new Font("Leelawadee UI", 8.5f);
+            btnSavePreset.Click += delegate { OnSavePresetClick(); };
+            tip.SetToolTip(btnSavePreset, "บันทึกเซิฟเวอร์และบัญชีปัจจุบันเก็บไว้เป็น Preset");
+            cardLaunch.Controls.Add(btnSavePreset);
+
+            btnEditPreset = new DarkButton();
+            btnEditPreset.Kind = DarkButtonKind.Secondary;
+            btnEditPreset.Text = "แก้ไข";
+            btnEditPreset.Location = new Point(456, 11);
+            btnEditPreset.Size = new Size(46, 28);
+            btnEditPreset.Font = new Font("Leelawadee UI", 8.5f);
+            btnEditPreset.Click += delegate { OnEditPresetClick(); };
+            tip.SetToolTip(btnEditPreset, "แก้ไขรายละเอียด Preset ที่เลือก");
+            cardLaunch.Controls.Add(btnEditPreset);
+
+            btnDeletePreset = new DarkButton();
+            btnDeletePreset.Kind = DarkButtonKind.Danger;
+            btnDeletePreset.Text = "ลบ";
+            btnDeletePreset.Location = new Point(508, 11);
+            btnDeletePreset.Size = new Size(42, 28);
+            btnDeletePreset.Font = new Font("Leelawadee UI", 8.5f);
+            btnDeletePreset.Click += delegate { OnDeletePresetClick(); };
+            tip.SetToolTip(btnDeletePreset, "ลบ Preset ที่เลือก");
+            cardLaunch.Controls.Add(btnDeletePreset);
 
             rbNormal = new RadioButton();
             rbNormal.Text = "เซิฟปกติ (Normal)";
-            rbNormal.Location = new Point(14, 12);
+            rbNormal.Location = new Point(14, 52);
             rbNormal.AutoSize = true;
             rbNormal.BackColor = DarkTheme.CardBg;
             rbNormal.ForeColor = DarkTheme.Text;
             rbNormal.Checked = true;
-            rbNormal.CheckedChanged += delegate { UpdateServerModeLabels(); };
+            rbNormal.CheckedChanged += delegate { if (rbNormal.Checked) OnServerModeChanged(false); };
             cardLaunch.Controls.Add(rbNormal);
 
             rbVip = new RadioButton();
             rbVip.Text = "เซิฟ VIP (Private Server)";
-            rbVip.Location = new Point(172, 12);
+            rbVip.Location = new Point(174, 52);
             rbVip.AutoSize = true;
             rbVip.BackColor = DarkTheme.CardBg;
             rbVip.ForeColor = DarkTheme.Text;
-            rbVip.CheckedChanged += delegate { UpdateServerModeLabels(); };
+            rbVip.CheckedChanged += delegate { if (rbVip.Checked) OnServerModeChanged(true); };
             cardLaunch.Controls.Add(rbVip);
 
             chkAutoRejoin = new CheckBox();
             chkAutoRejoin.Text = "เข้าใหม่เมื่อหลุด (Auto-Rejoin)";
-            chkAutoRejoin.Location = new Point(356, 12);
+            chkAutoRejoin.Location = new Point(358, 52);
             chkAutoRejoin.AutoSize = true;
             chkAutoRejoin.BackColor = DarkTheme.CardBg;
             chkAutoRejoin.ForeColor = DarkTheme.Text;
             chkAutoRejoin.Checked = true;
-            chkAutoRejoin.CheckedChanged += delegate { launcher.AutoRejoin = chkAutoRejoin.Checked; };
+            chkAutoRejoin.CheckedChanged += delegate
+            {
+                launcher.AutoRejoin = chkAutoRejoin.Checked;
+                if (!loadingSettings)
+                {
+                    AppSettings.Current.AutoRejoin = chkAutoRejoin.Checked;
+                    AppSettings.SaveSoon();
+                }
+            };
             cardLaunch.Controls.Add(chkAutoRejoin);
 
             lblServerInput = new Label();
             lblServerInput.Text = "Place ID / ลิงก์เกม:";
-            lblServerInput.Location = new Point(14, 44);
+            lblServerInput.Location = new Point(14, 84);
             lblServerInput.Size = new Size(128, 22);
             lblServerInput.ForeColor = DarkTheme.Muted;
             cardLaunch.Controls.Add(lblServerInput);
 
             txtServerInput = new DarkTextBox();
-            txtServerInput.Location = new Point(146, 40);
-            txtServerInput.Size = new Size(394, 28);
+            txtServerInput.Location = new Point(146, 80);
+            txtServerInput.Size = new Size(404, 28);
+            txtServerInput.TextChanged += delegate { OnLaunchInputsChanged(); };
             cardLaunch.Controls.Add(txtServerInput);
 
             lblJobId = new Label();
             lblJobId.Text = "Job ID (ไม่บังคับ):";
-            lblJobId.Location = new Point(14, 78);
+            lblJobId.Location = new Point(14, 118);
             lblJobId.Size = new Size(128, 22);
             lblJobId.ForeColor = DarkTheme.Muted;
             cardLaunch.Controls.Add(lblJobId);
 
             txtJobId = new DarkTextBox();
-            txtJobId.Location = new Point(146, 74);
-            txtJobId.Size = new Size(216, 28);
+            txtJobId.Location = new Point(146, 114);
+            txtJobId.Size = new Size(226, 28);
+            txtJobId.TextChanged += delegate { OnLaunchInputsChanged(); };
             cardLaunch.Controls.Add(txtJobId);
 
             lblStagger = new Label();
             lblStagger.Text = "หน่วง/จอ:";
-            lblStagger.Location = new Point(372, 78);
+            lblStagger.Location = new Point(382, 118);
             lblStagger.AutoSize = true;
             lblStagger.ForeColor = DarkTheme.Muted;
             cardLaunch.Controls.Add(lblStagger);
 
             cmbStagger = new DarkComboBox();
-            cmbStagger.Location = new Point(444, 74);
+            cmbStagger.Location = new Point(454, 114);
             cmbStagger.Size = new Size(96, 28);
             foreach (int secs in StaggerChoices) cmbStagger.Items.Add(secs + " วิ");
             cmbStagger.SelectedIndex = 1; // 7 วิ
@@ -586,13 +858,20 @@ namespace RobloxMulti
             {
                 int idx = cmbStagger.SelectedIndex;
                 if (idx >= 0 && idx < StaggerChoices.Length)
+                {
                     launcher.StaggerSeconds = StaggerChoices[idx];
+                    if (!loadingSettings)
+                    {
+                        AppSettings.Current.LaunchDelaySeconds = StaggerChoices[idx];
+                        AppSettings.SaveSoon();
+                    }
+                }
             };
             cardLaunch.Controls.Add(cmbStagger);
 
             lblLaunchStatus = new Label();
-            lblLaunchStatus.Location = new Point(14, 108);
-            lblLaunchStatus.Size = new Size(526, 34);
+            lblLaunchStatus.Location = new Point(14, 148);
+            lblLaunchStatus.Size = new Size(536, 36);
             lblLaunchStatus.ForeColor = DarkTheme.Muted;
             lblLaunchStatus.Font = new Font("Leelawadee UI", 9f);
             lblLaunchStatus.Text = "พร้อมเปิดเกม (กด \"Quick Sign-In\" หรือ \"ล็อกอินผ่าน Edge\" เพื่อเพิ่มบัญชี)";
@@ -601,8 +880,8 @@ namespace RobloxMulti
             btnLaunchSelected = new DarkButton();
             btnLaunchSelected.Kind = DarkButtonKind.Primary;
             btnLaunchSelected.Text = "เปิดเกมบัญชีที่เลือก";
-            btnLaunchSelected.Location = new Point(14, 146);
-            btnLaunchSelected.Size = new Size(364, 34);
+            btnLaunchSelected.Location = new Point(14, 190);
+            btnLaunchSelected.Size = new Size(374, 34);
             btnLaunchSelected.Font = new Font("Leelawadee UI", 9.8f, FontStyle.Bold);
             btnLaunchSelected.Click += delegate { OnLaunchSelectedAccounts(); };
             cardLaunch.Controls.Add(btnLaunchSelected);
@@ -610,11 +889,13 @@ namespace RobloxMulti
             btnStopQueue = new DarkButton();
             btnStopQueue.Kind = DarkButtonKind.Secondary;
             btnStopQueue.Text = "หยุดคิว / Rejoin";
-            btnStopQueue.Location = new Point(386, 146);
+            btnStopQueue.Location = new Point(396, 190);
             btnStopQueue.Size = new Size(154, 34);
             btnStopQueue.Click += delegate
             {
                 showingSelectedAccountNote = false;
+                autoArrangePending = false;
+                autoArrangeTargetPids = null;
                 launcher.StopAllSessions();
                 UpdateLauncherUi();
             };
@@ -625,7 +906,7 @@ namespace RobloxMulti
         {
             cardAfkSettings = new DarkCard();
             cardAfkSettings.Location = new Point(0, 0);
-            cardAfkSettings.Size = new Size(554, 168);
+            cardAfkSettings.Size = new Size(564, 168);
             pageAfk.Controls.Add(cardAfkSettings);
 
             lblAfkTitle = new Label();
@@ -648,13 +929,13 @@ namespace RobloxMulti
 
             lblInterval = new Label();
             lblInterval.Text = "ทุกๆ:";
-            lblInterval.Location = new Point(360, 48);
+            lblInterval.Location = new Point(370, 48);
             lblInterval.AutoSize = true;
             lblInterval.ForeColor = DarkTheme.Muted;
             cardAfkSettings.Controls.Add(lblInterval);
 
             cmbInterval = new DarkComboBox();
-            cmbInterval.Location = new Point(406, 43);
+            cmbInterval.Location = new Point(416, 43);
             cmbInterval.Size = new Size(134, 28);
             foreach (int mins in IntervalChoices) cmbInterval.Items.Add(mins + " นาที");
             cmbInterval.SelectedIndex = 1; // 14 นาที
@@ -662,7 +943,14 @@ namespace RobloxMulti
             {
                 int idx = cmbInterval.SelectedIndex;
                 if (idx >= 0 && idx < IntervalChoices.Length)
+                {
                     antiAfk.IntervalMinutes = IntervalChoices[idx];
+                    if (!loadingSettings)
+                    {
+                        AppSettings.Current.AfkIntervalMinutes = IntervalChoices[idx];
+                        AppSettings.SaveSoon();
+                    }
+                }
             };
             cardAfkSettings.Controls.Add(cmbInterval);
 
@@ -673,7 +961,15 @@ namespace RobloxMulti
             chkIncludeMin.BackColor = DarkTheme.CardBg;
             chkIncludeMin.ForeColor = DarkTheme.Text;
             chkIncludeMin.Checked = true;
-            chkIncludeMin.CheckedChanged += delegate { antiAfk.IncludeMinimized = chkIncludeMin.Checked; };
+            chkIncludeMin.CheckedChanged += delegate
+            {
+                antiAfk.IncludeMinimized = chkIncludeMin.Checked;
+                if (!loadingSettings)
+                {
+                    AppSettings.Current.AfkIncludeMinimized = chkIncludeMin.Checked;
+                    AppSettings.SaveSoon();
+                }
+            };
             cardAfkSettings.Controls.Add(chkIncludeMin);
 
             chkKeepAwake = new CheckBox();
@@ -683,12 +979,20 @@ namespace RobloxMulti
             chkKeepAwake.BackColor = DarkTheme.CardBg;
             chkKeepAwake.ForeColor = DarkTheme.Text;
             chkKeepAwake.Checked = true;
-            chkKeepAwake.CheckedChanged += delegate { antiAfk.KeepAwake = chkKeepAwake.Checked; };
+            chkKeepAwake.CheckedChanged += delegate
+            {
+                antiAfk.KeepAwake = chkKeepAwake.Checked;
+                if (!loadingSettings)
+                {
+                    AppSettings.Current.AfkPreventSleep = chkKeepAwake.Checked;
+                    AppSettings.SaveSoon();
+                }
+            };
             cardAfkSettings.Controls.Add(chkKeepAwake);
 
             cardAfkStatus = new DarkCard();
             cardAfkStatus.Location = new Point(0, 180);
-            cardAfkStatus.Size = new Size(554, 232);
+            cardAfkStatus.Size = new Size(564, 276);
             pageAfk.Controls.Add(cardAfkStatus);
 
             lblAfkStatusTitle = new Label();
@@ -701,7 +1005,7 @@ namespace RobloxMulti
 
             lblAfkStatus = new Label();
             lblAfkStatus.Location = new Point(14, 44);
-            lblAfkStatus.Size = new Size(526, 124);
+            lblAfkStatus.Size = new Size(536, 168);
             lblAfkStatus.ForeColor = DarkTheme.Muted;
             lblAfkStatus.Text = "กำลังเริ่ม Anti-AFK...";
             cardAfkStatus.Controls.Add(lblAfkStatus);
@@ -709,8 +1013,8 @@ namespace RobloxMulti
             btnNudgeNow = new DarkButton();
             btnNudgeNow.Kind = DarkButtonKind.Primary;
             btnNudgeNow.Text = "ขยับ Roblox ตอนนี้";
-            btnNudgeNow.Location = new Point(14, 182);
-            btnNudgeNow.Size = new Size(526, 36);
+            btnNudgeNow.Location = new Point(14, 226);
+            btnNudgeNow.Size = new Size(536, 36);
             btnNudgeNow.Font = new Font("Leelawadee UI", 9.8f, FontStyle.Bold);
             btnNudgeNow.Click += delegate { TriggerNudgeNow(); };
             cardAfkStatus.Controls.Add(btnNudgeNow);
@@ -720,13 +1024,13 @@ namespace RobloxMulti
         {
             cardRamSettings = new DarkCard();
             cardRamSettings.Location = new Point(0, 0);
-            cardRamSettings.Size = new Size(554, 138);
+            cardRamSettings.Size = new Size(564, 138);
             pageRam.Controls.Add(cardRamSettings);
 
             lblRamTitle = new Label();
             lblRamTitle.Text = "ปรับ & จำกัด RAM ของ Roblox (Soft Working Set)";
             lblRamTitle.Location = new Point(14, 12);
-            lblRamTitle.Size = new Size(420, 22);
+            lblRamTitle.Size = new Size(440, 22);
             lblRamTitle.Font = new Font("Leelawadee UI", 10.5f, FontStyle.Bold);
             lblRamTitle.ForeColor = DarkTheme.Text;
             cardRamSettings.Controls.Add(lblRamTitle);
@@ -740,7 +1044,7 @@ namespace RobloxMulti
 
             cmbRamMode = new DarkComboBox();
             cmbRamMode.Location = new Point(156, 46);
-            cmbRamMode.Size = new Size(384, 28);
+            cmbRamMode.Size = new Size(394, 28);
             cmbRamMode.Items.Add("ไม่จำกัด (ปกติ)");
             cmbRamMode.Items.Add("Auto Trim (ลด RAM พื้นหลังทุก ~60 วิ)");
             cmbRamMode.Items.Add("จำกัด ~512 MB / จอ");
@@ -751,7 +1055,14 @@ namespace RobloxMulti
             cmbRamMode.SelectedIndexChanged += delegate
             {
                 if (cmbRamMode.SelectedIndex >= 0)
+                {
                     resourceSaver.RamMode = (RamMode)cmbRamMode.SelectedIndex;
+                    if (!loadingSettings)
+                    {
+                        AppSettings.Current.RamMode = cmbRamMode.SelectedIndex;
+                        AppSettings.SaveSoon();
+                    }
+                }
             };
             cardRamSettings.Controls.Add(cmbRamMode);
 
@@ -762,12 +1073,20 @@ namespace RobloxMulti
             chkSkipFgRam.BackColor = DarkTheme.CardBg;
             chkSkipFgRam.ForeColor = DarkTheme.Text;
             chkSkipFgRam.Checked = true;
-            chkSkipFgRam.CheckedChanged += delegate { resourceSaver.SkipForegroundRam = chkSkipFgRam.Checked; };
+            chkSkipFgRam.CheckedChanged += delegate
+            {
+                resourceSaver.SkipForegroundRam = chkSkipFgRam.Checked;
+                if (!loadingSettings)
+                {
+                    AppSettings.Current.RamSkipForeground = chkSkipFgRam.Checked;
+                    AppSettings.SaveSoon();
+                }
+            };
             cardRamSettings.Controls.Add(chkSkipFgRam);
 
             cardRamStatus = new DarkCard();
             cardRamStatus.Location = new Point(0, 150);
-            cardRamStatus.Size = new Size(554, 262);
+            cardRamStatus.Size = new Size(564, 306);
             pageRam.Controls.Add(cardRamStatus);
 
             lblRamStatusTitle = new Label();
@@ -780,14 +1099,14 @@ namespace RobloxMulti
 
             lblRamStatus = new Label();
             lblRamStatus.Location = new Point(14, 44);
-            lblRamStatus.Size = new Size(526, 98);
+            lblRamStatus.Size = new Size(536, 130);
             lblRamStatus.ForeColor = DarkTheme.Text;
             lblRamStatus.Text = "กำลังตรวจสอบ RAM...";
             cardRamStatus.Controls.Add(lblRamStatus);
 
             lblRamNote = new Label();
-            lblRamNote.Location = new Point(14, 150);
-            lblRamNote.Size = new Size(526, 48);
+            lblRamNote.Location = new Point(14, 182);
+            lblRamNote.Size = new Size(536, 56);
             lblRamNote.Font = new Font("Leelawadee UI", 8.5f);
             lblRamNote.ForeColor = DarkTheme.Muted;
             lblRamNote.Text = "หมายเหตุ: ค่าเริ่มต้นจำกัดแบบยืดหยุ่น ~1.5 GB / จอ (และพักอัตโนมัติ 10 วินาทีรอบช่วง Anti-AFK ขยับจอ) เพื่อลดโอกาสแรมเต็มโดยไม่ทำให้เซิฟ VIP ค้างหรือหลุด";
@@ -796,8 +1115,8 @@ namespace RobloxMulti
             btnTrimRamNow = new DarkButton();
             btnTrimRamNow.Kind = DarkButtonKind.Primary;
             btnTrimRamNow.Text = "ล้าง RAM ตอนนี้";
-            btnTrimRamNow.Location = new Point(14, 212);
-            btnTrimRamNow.Size = new Size(526, 36);
+            btnTrimRamNow.Location = new Point(14, 256);
+            btnTrimRamNow.Size = new Size(536, 36);
             btnTrimRamNow.Font = new Font("Leelawadee UI", 9.8f, FontStyle.Bold);
             btnTrimRamNow.Click += delegate { TriggerTrimRamNow(); };
             cardRamStatus.Controls.Add(btnTrimRamNow);
@@ -807,7 +1126,7 @@ namespace RobloxMulti
         {
             cardResSettings = new DarkCard();
             cardResSettings.Location = new Point(0, 0);
-            cardResSettings.Size = new Size(554, 224);
+            cardResSettings.Size = new Size(564, 224);
             pageResource.Controls.Add(cardResSettings);
 
             chkResourceEnabled = new CheckBox();
@@ -830,7 +1149,7 @@ namespace RobloxMulti
 
             cmbCpuPriority = new DarkComboBox();
             cmbCpuPriority.Location = new Point(196, 46);
-            cmbCpuPriority.Size = new Size(344, 28);
+            cmbCpuPriority.Size = new Size(354, 28);
             cmbCpuPriority.Items.Add("ปกติ (Normal)");
             cmbCpuPriority.Items.Add("ต่ำกว่าปกติ (Below Normal)");
             cmbCpuPriority.Items.Add("ประหยัดสุด (Idle)");
@@ -838,7 +1157,14 @@ namespace RobloxMulti
             cmbCpuPriority.SelectedIndexChanged += delegate
             {
                 if (cmbCpuPriority.SelectedIndex >= 0)
+                {
                     resourceSaver.CpuPriority = (CpuPriorityPreset)cmbCpuPriority.SelectedIndex;
+                    if (!loadingSettings)
+                    {
+                        AppSettings.Current.CpuPriority = cmbCpuPriority.SelectedIndex;
+                        AppSettings.SaveSoon();
+                    }
+                }
             };
             cardResSettings.Controls.Add(cmbCpuPriority);
 
@@ -849,7 +1175,15 @@ namespace RobloxMulti
             chkEcoQoS.BackColor = DarkTheme.CardBg;
             chkEcoQoS.ForeColor = DarkTheme.Text;
             chkEcoQoS.Checked = true;
-            chkEcoQoS.CheckedChanged += delegate { resourceSaver.EcoQoS = chkEcoQoS.Checked; };
+            chkEcoQoS.CheckedChanged += delegate
+            {
+                resourceSaver.EcoQoS = chkEcoQoS.Checked;
+                if (!loadingSettings)
+                {
+                    AppSettings.Current.EcoQoS = chkEcoQoS.Checked;
+                    AppSettings.SaveSoon();
+                }
+            };
             cardResSettings.Controls.Add(chkEcoQoS);
 
             lblAffinity = new Label();
@@ -861,7 +1195,7 @@ namespace RobloxMulti
 
             cmbAffinity = new DarkComboBox();
             cmbAffinity.Location = new Point(196, 114);
-            cmbAffinity.Size = new Size(344, 28);
+            cmbAffinity.Size = new Size(354, 28);
             AffinityInfo aff = resourceSaver.AffinityInfo;
             cmbAffinity.Items.Add("ทุก Core (ปกติ — " + aff.LogicalCount + " Threads)");
             if (aff.Supported)
@@ -878,7 +1212,14 @@ namespace RobloxMulti
             cmbAffinity.SelectedIndexChanged += delegate
             {
                 if (cmbAffinity.SelectedIndex >= 0)
+                {
                     resourceSaver.Affinity = (AffinityPreset)cmbAffinity.SelectedIndex;
+                    if (!loadingSettings)
+                    {
+                        AppSettings.Current.Affinity = cmbAffinity.SelectedIndex;
+                        AppSettings.SaveSoon();
+                    }
+                }
             };
             cardResSettings.Controls.Add(cmbAffinity);
 
@@ -901,7 +1242,14 @@ namespace RobloxMulti
             {
                 int idx = cmbAutoMin.SelectedIndex;
                 if (idx >= 0 && idx < AutoMinChoices.Length)
+                {
                     resourceSaver.AutoMinimizeSeconds = AutoMinChoices[idx];
+                    if (!loadingSettings)
+                    {
+                        AppSettings.Current.AutoMinimizeSeconds = AutoMinChoices[idx];
+                        AppSettings.SaveSoon();
+                    }
+                }
             };
             cardResSettings.Controls.Add(cmbAutoMin);
 
@@ -912,12 +1260,20 @@ namespace RobloxMulti
             chkBoostFg.BackColor = DarkTheme.CardBg;
             chkBoostFg.ForeColor = DarkTheme.Text;
             chkBoostFg.Checked = true;
-            chkBoostFg.CheckedChanged += delegate { resourceSaver.BoostForegroundWindow = chkBoostFg.Checked; };
+            chkBoostFg.CheckedChanged += delegate
+            {
+                resourceSaver.BoostForegroundWindow = chkBoostFg.Checked;
+                if (!loadingSettings)
+                {
+                    AppSettings.Current.BoostActiveWindow = chkBoostFg.Checked;
+                    AppSettings.SaveSoon();
+                }
+            };
             cardResSettings.Controls.Add(chkBoostFg);
 
             cardResStatus = new DarkCard();
             cardResStatus.Location = new Point(0, 236);
-            cardResStatus.Size = new Size(554, 176);
+            cardResStatus.Size = new Size(564, 220);
             pageResource.Controls.Add(cardResStatus);
 
             lblResStatusTitle = new Label();
@@ -930,7 +1286,7 @@ namespace RobloxMulti
 
             lblResourceStatus = new Label();
             lblResourceStatus.Location = new Point(14, 42);
-            lblResourceStatus.Size = new Size(526, 72);
+            lblResourceStatus.Size = new Size(536, 116);
             lblResourceStatus.ForeColor = DarkTheme.Muted;
             lblResourceStatus.Text = "กำลังเริ่มโหมดประหยัดทรัพยากร...";
             cardResStatus.Controls.Add(lblResourceStatus);
@@ -938,10 +1294,241 @@ namespace RobloxMulti
             btnEconomyXml = new DarkButton();
             btnEconomyXml.Kind = DarkButtonKind.Secondary;
             btnEconomyXml.Text = "ตั้งค่าประหยัดใน Roblox (30 FPS / กราฟิก 1)";
-            btnEconomyXml.Location = new Point(14, 124);
-            btnEconomyXml.Size = new Size(526, 36);
+            btnEconomyXml.Location = new Point(14, 170);
+            btnEconomyXml.Size = new Size(536, 36);
             btnEconomyXml.Click += delegate { ApplyEconomyXml(); };
             cardResStatus.Controls.Add(btnEconomyXml);
+        }
+
+        void BuildWindowSettingsPage()
+        {
+            cardWindows = new DarkCard();
+            cardWindows.Location = new Point(0, 0);
+            cardWindows.Size = new Size(564, 254);
+            pageWindowSettings.Controls.Add(cardWindows);
+
+            lblWindowsTitle = new Label();
+            lblWindowsTitle.Text = "จัดเรียงหน้าต่าง Roblox & ตั้งชื่อตามบัญชี";
+            lblWindowsTitle.Location = new Point(14, 12);
+            lblWindowsTitle.Size = new Size(440, 22);
+            lblWindowsTitle.Font = new Font("Leelawadee UI", 10.5f, FontStyle.Bold);
+            lblWindowsTitle.ForeColor = DarkTheme.Text;
+            cardWindows.Controls.Add(lblWindowsTitle);
+
+            lblArrangeCols = new Label();
+            lblArrangeCols.Text = "คอลัมน์:";
+            lblArrangeCols.Location = new Point(14, 50);
+            lblArrangeCols.AutoSize = true;
+            lblArrangeCols.ForeColor = DarkTheme.Muted;
+            cardWindows.Controls.Add(lblArrangeCols);
+
+            cmbArrangeCols = new DarkComboBox();
+            cmbArrangeCols.Location = new Point(74, 46);
+            cmbArrangeCols.Size = new Size(156, 28);
+            cmbArrangeCols.Items.Add("อัตโนมัติ (Auto)");
+            cmbArrangeCols.Items.Add("2 คอลัมน์");
+            cmbArrangeCols.Items.Add("3 คอลัมน์");
+            cmbArrangeCols.Items.Add("4 คอลัมน์");
+            cmbArrangeCols.SelectedIndex = 0;
+            cmbArrangeCols.SelectedIndexChanged += delegate
+            {
+                if (!loadingSettings && cmbArrangeCols.SelectedIndex >= 0 && cmbArrangeCols.SelectedIndex < ArrangeColChoices.Length)
+                {
+                    AppSettings.Current.ArrangeColumns = ArrangeColChoices[cmbArrangeCols.SelectedIndex];
+                    AppSettings.SaveSoon();
+                }
+            };
+            cardWindows.Controls.Add(cmbArrangeCols);
+
+            lblArrangeMonitor = new Label();
+            lblArrangeMonitor.Text = "จอภาพ:";
+            lblArrangeMonitor.Location = new Point(246, 50);
+            lblArrangeMonitor.AutoSize = true;
+            lblArrangeMonitor.ForeColor = DarkTheme.Muted;
+            cardWindows.Controls.Add(lblArrangeMonitor);
+
+            cmbArrangeMonitor = new DarkComboBox();
+            cmbArrangeMonitor.Location = new Point(300, 46);
+            cmbArrangeMonitor.Size = new Size(250, 28);
+            RefreshMonitorList(true);
+            cmbArrangeMonitor.SelectedIndexChanged += delegate
+            {
+                if (!loadingSettings && cmbArrangeMonitor.SelectedIndex >= 0)
+                {
+                    AppSettings.Current.ArrangeMonitorIndex = cmbArrangeMonitor.SelectedIndex;
+                    AppSettings.SaveSoon();
+                }
+            };
+            cardWindows.Controls.Add(cmbArrangeMonitor);
+
+            chkRenameWindows = new CheckBox();
+            chkRenameWindows.Text = "ตั้งชื่อหน้าต่างตามบัญชี (เช่น Roblox — DisplayName (@user))";
+            chkRenameWindows.Location = new Point(14, 86);
+            chkRenameWindows.AutoSize = true;
+            chkRenameWindows.BackColor = DarkTheme.CardBg;
+            chkRenameWindows.ForeColor = DarkTheme.Text;
+            chkRenameWindows.Checked = true;
+            chkRenameWindows.CheckedChanged += delegate
+            {
+                if (loadingSettings) return;
+                AppSettings.Current.RenameWindowsToAccount = chkRenameWindows.Checked;
+                AppSettings.SaveSoon();
+                if (chkRenameWindows.Checked)
+                {
+                    ApplyWindowTitlesIfEnabled();
+                }
+                else if (launcher != null)
+                {
+                    Dictionary<int, LaunchedAccountInfo> snap = launcher.GetPidAccountSnapshot();
+                    if (snap != null && snap.Count > 0)
+                        WindowArranger.RestoreDefaultTitles(snap.Keys);
+                }
+            };
+            cardWindows.Controls.Add(chkRenameWindows);
+
+            chkAutoArrange = new CheckBox();
+            chkAutoArrange.Text = "จัดเรียงอัตโนมัติหลังเปิดครบ (เมื่อคิวเปิดเกมเสร็จสิ้น)";
+            chkAutoArrange.Location = new Point(14, 116);
+            chkAutoArrange.AutoSize = true;
+            chkAutoArrange.BackColor = DarkTheme.CardBg;
+            chkAutoArrange.ForeColor = DarkTheme.Text;
+            chkAutoArrange.Checked = false;
+            chkAutoArrange.CheckedChanged += delegate
+            {
+                if (loadingSettings) return;
+                AppSettings.Current.AutoArrangeAfterLaunch = chkAutoArrange.Checked;
+                AppSettings.SaveSoon();
+                if (!chkAutoArrange.Checked) autoArrangePending = false;
+            };
+            cardWindows.Controls.Add(chkAutoArrange);
+
+            btnArrangeGrid = new DarkButton();
+            btnArrangeGrid.Kind = DarkButtonKind.Primary;
+            btnArrangeGrid.Text = "จัดเรียงหน้าต่าง (Grid)";
+            btnArrangeGrid.Location = new Point(14, 152);
+            btnArrangeGrid.Size = new Size(244, 36);
+            btnArrangeGrid.Font = new Font("Leelawadee UI", 9.6f, FontStyle.Bold);
+            btnArrangeGrid.Click += delegate { OnArrangeGridClick(); };
+            tip.SetToolTip(btnArrangeGrid, "จัดเรียงหน้าต่าง Roblox ทุกหน้าต่างเป็นตารางบนจอภาพที่เลือก (ไม่แย่งโฟกัส)");
+            cardWindows.Controls.Add(btnArrangeGrid);
+
+            btnArrangeCascade = new DarkButton();
+            btnArrangeCascade.Kind = DarkButtonKind.Secondary;
+            btnArrangeCascade.Text = "เรียงซ้อน (Cascade)";
+            btnArrangeCascade.Location = new Point(266, 152);
+            btnArrangeCascade.Size = new Size(140, 36);
+            btnArrangeCascade.Click += delegate { OnArrangeCascadeClick(); };
+            cardWindows.Controls.Add(btnArrangeCascade);
+
+            btnRestoreAll = new DarkButton();
+            btnRestoreAll.Kind = DarkButtonKind.Secondary;
+            btnRestoreAll.Text = "กู้คืนทั้งหมด";
+            btnRestoreAll.Location = new Point(414, 152);
+            btnRestoreAll.Size = new Size(136, 36);
+            btnRestoreAll.Click += delegate { OnRestoreAllWindowsClick(); };
+            cardWindows.Controls.Add(btnRestoreAll);
+
+            lblWindowsStatus = new Label();
+            lblWindowsStatus.Location = new Point(14, 198);
+            lblWindowsStatus.Size = new Size(536, 44);
+            lblWindowsStatus.Font = new Font("Leelawadee UI", 8.8f);
+            lblWindowsStatus.ForeColor = DarkTheme.Muted;
+            lblWindowsStatus.Text = "พร้อมจัดเรียงหน้าต่าง Roblox — สามารถเรียกใช้งานได้จากปุ่มด้านบนหรือเมนูคลิกขวาในถาดระบบ";
+            cardWindows.Controls.Add(lblWindowsStatus);
+
+            cardAppSettings = new DarkCard();
+            cardAppSettings.Location = new Point(0, 266);
+            cardAppSettings.Size = new Size(564, 190);
+            pageWindowSettings.Controls.Add(cardAppSettings);
+
+            lblAppSettingsTitle = new Label();
+            lblAppSettingsTitle.Text = "ตั้งค่าโปรแกรม & การเริ่มต้น";
+            lblAppSettingsTitle.Location = new Point(14, 12);
+            lblAppSettingsTitle.Size = new Size(380, 22);
+            lblAppSettingsTitle.Font = new Font("Leelawadee UI", 10.5f, FontStyle.Bold);
+            lblAppSettingsTitle.ForeColor = DarkTheme.Text;
+            cardAppSettings.Controls.Add(lblAppSettingsTitle);
+
+            chkStartWithWindows = new CheckBox();
+            chkStartWithWindows.Text = "เปิดพร้อม Windows (รันอัตโนมัติแบบซ่อนในถาดระบบ)";
+            chkStartWithWindows.Location = new Point(14, 46);
+            chkStartWithWindows.AutoSize = true;
+            chkStartWithWindows.BackColor = DarkTheme.CardBg;
+            chkStartWithWindows.ForeColor = DarkTheme.Text;
+            chkStartWithWindows.Checked = false;
+            chkStartWithWindows.CheckedChanged += delegate
+            {
+                if (loadingSettings) return;
+                bool want = chkStartWithWindows.Checked;
+                if (!StartupManager.SetEnabled(want))
+                {
+                    bool prev = loadingSettings;
+                    loadingSettings = true;
+                    try { chkStartWithWindows.Checked = !want; }
+                    finally { loadingSettings = prev; }
+                    ShowMessage(StartupManager.LastError ?? "ตั้งค่าเปิดพร้อม Windows ไม่สำเร็จ",
+                        MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+                AppSettings.Current.StartWithWindows = want;
+                AppSettings.SaveSoon();
+            };
+            cardAppSettings.Controls.Add(chkStartWithWindows);
+
+            chkStartMinimizedToTray = new CheckBox();
+            chkStartMinimizedToTray.Text = "เริ่มแบบซ่อนในถาดระบบ (Start Minimized to Tray)";
+            chkStartMinimizedToTray.Location = new Point(14, 78);
+            chkStartMinimizedToTray.AutoSize = true;
+            chkStartMinimizedToTray.BackColor = DarkTheme.CardBg;
+            chkStartMinimizedToTray.ForeColor = DarkTheme.Text;
+            chkStartMinimizedToTray.Checked = false;
+            chkStartMinimizedToTray.CheckedChanged += delegate
+            {
+                if (loadingSettings) return;
+                AppSettings.Current.StartMinimizedToTray = chkStartMinimizedToTray.Checked;
+                AppSettings.SaveSoon();
+            };
+            cardAppSettings.Controls.Add(chkStartMinimizedToTray);
+
+            lblSettingsNote = new Label();
+            lblSettingsNote.Location = new Point(14, 112);
+            lblSettingsNote.Size = new Size(536, 66);
+            lblSettingsNote.Font = new Font("Leelawadee UI", 8.6f);
+            lblSettingsNote.ForeColor = DarkTheme.Muted;
+            lblSettingsNote.Text = "การตั้งค่าทั้งหมดจะถูกบันทึกอัตโนมัติลงใน %LocalAppData%\\RobloxMulti\\settings.json\n" +
+                                   "• ไม่มีการบันทึก Cookie ลงในไฟล์ตั้งค่าหรือ Preset (Cookie เข้ารหัส DPAPI แยกต่างหาก)\n" +
+                                   "• รองรับอาร์กิวเมนต์ --tray สำหรับเปิดโปรแกรมแบบซ่อนในถาดระบบทันที";
+            cardAppSettings.Controls.Add(lblSettingsNote);
+        }
+
+        void RefreshMonitorList(bool resetSelection)
+        {
+            if (cmbArrangeMonitor == null) return;
+            bool prevLoading = loadingSettings;
+            loadingSettings = true;
+            try
+            {
+                int prevIndex = resetSelection ? 0 : cmbArrangeMonitor.SelectedIndex;
+                List<MonitorInfo> monitors = WindowArranger.GetMonitors();
+                cmbArrangeMonitor.Items.Clear();
+                if (monitors == null || monitors.Count == 0)
+                {
+                    cmbArrangeMonitor.Items.Add("จอหลัก (Primary)");
+                }
+                else
+                {
+                    for (int i = 0; i < monitors.Count; i++)
+                    {
+                        cmbArrangeMonitor.Items.Add(monitors[i]);
+                    }
+                }
+                if (prevIndex < 0 || prevIndex >= cmbArrangeMonitor.Items.Count) prevIndex = 0;
+                if (cmbArrangeMonitor.Items.Count > 0) cmbArrangeMonitor.SelectedIndex = prevIndex;
+            }
+            finally
+            {
+                loadingSettings = prevLoading;
+            }
         }
 
         void BuildTray()
@@ -953,6 +1540,22 @@ namespace RobloxMulti
             menu.ForeColor = DarkTheme.Text;
 
             menu.Items.Add("แสดงหน้าต่าง (Show)", null, delegate { ShowFromTray(); });
+            menu.Items.Add(new ToolStripSeparator());
+
+            trayPresetsMenu = new ToolStripMenuItem("เปิด Preset");
+            ToolStripMenuItem emptyPreset = new ToolStripMenuItem("(ยังไม่มี Preset)");
+            emptyPreset.Enabled = false;
+            trayPresetsMenu.DropDownItems.Add(emptyPreset);
+            menu.Items.Add(trayPresetsMenu);
+
+            trayArrangeMenu = new ToolStripMenuItem("จัดเรียงหน้าต่าง");
+            trayArrangeMenu.DropDownItems.Add("จัดเรียงแบบตาราง (Grid)", null, delegate { OnArrangeGridClick(); });
+            trayArrangeMenu.DropDownItems.Add("เรียงซ้อน (Cascade)", null, delegate { OnArrangeCascadeClick(); });
+            trayArrangeMenu.DropDownItems.Add(new ToolStripSeparator());
+            trayArrangeMenu.DropDownItems.Add("กู้คืนหน้าต่างทั้งหมด", null, delegate { OnRestoreAllWindowsClick(); });
+            trayArrangeMenu.DropDownItems.Add("ย่อหน้าต่างทั้งหมด", null, delegate { OnMinimizeAllWindowsClick(); });
+            menu.Items.Add(trayArrangeMenu);
+
             menu.Items.Add(new ToolStripSeparator());
 
             trayAfkToggle = new ToolStripMenuItem("กันหลุด AFK (Anti-AFK)");
@@ -990,6 +1593,467 @@ namespace RobloxMulti
             tray.DoubleClick += delegate { ShowFromTray(); };
         }
 
+        DialogResult ShowMessage(string text, MessageBoxButtons buttons, MessageBoxIcon icon)
+        {
+            if (Visible && IsHandleCreated && !IsDisposed)
+                return MessageBox.Show(this, text, "RobloxMulti", buttons, icon);
+            return MessageBox.Show(text, "RobloxMulti", buttons, icon);
+        }
+
+        // ---------------------------- Game Presets ----------------------------
+        void LoadSavedPresets()
+        {
+            string err;
+            presetStore.Load(out err);
+            RefreshPresetsUi(null);
+        }
+
+        void RefreshPresetsUi(string selectPresetId)
+        {
+            if (cmbPreset == null) return;
+            List<GamePreset> list = presetStore.GetAll();
+            bool prevLoading = loadingSettings;
+            loadingSettings = true;
+            try
+            {
+                string keepId = selectPresetId;
+                if (string.IsNullOrEmpty(keepId))
+                {
+                    GamePreset cur = cmbPreset.SelectedItem as GamePreset;
+                    if (cur != null) keepId = cur.Id;
+                }
+
+                cmbPreset.Items.Clear();
+                if (list.Count == 0)
+                {
+                    cmbPreset.Items.Add("(ยังไม่มี Preset)");
+                    cmbPreset.SelectedIndex = 0;
+                    cmbPreset.Enabled = false;
+                    btnLaunchPreset.Enabled = false;
+                    btnEditPreset.Enabled = false;
+                    btnDeletePreset.Enabled = false;
+                }
+                else
+                {
+                    int targetIdx = 0;
+                    for (int i = 0; i < list.Count; i++)
+                    {
+                        cmbPreset.Items.Add(list[i]);
+                        if (!string.IsNullOrEmpty(keepId) &&
+                            string.Equals(list[i].Id, keepId, StringComparison.OrdinalIgnoreCase))
+                        {
+                            targetIdx = i;
+                        }
+                    }
+                    cmbPreset.Enabled = true;
+                    cmbPreset.SelectedIndex = targetIdx;
+                    btnLaunchPreset.Enabled = true;
+                    btnEditPreset.Enabled = true;
+                    btnDeletePreset.Enabled = true;
+                }
+            }
+            finally
+            {
+                loadingSettings = prevLoading;
+            }
+
+            UpdatePresetComboTooltip();
+            if (trayPresetsMenu != null)
+            {
+                GamePresetMenuHelper.PopulateSubMenu(trayPresetsMenu, presetStore, OnTrayPresetClicked);
+            }
+        }
+
+        void OnTrayPresetClicked(GamePreset preset)
+        {
+            if (preset == null || IsDisposed) return;
+            if (IsHandleCreated)
+            {
+                try
+                {
+                    BeginInvoke(new MethodInvoker(delegate
+                    {
+                        if (!IsDisposed) LaunchPreset(preset);
+                    }));
+                    return;
+                }
+                catch { }
+            }
+            LaunchPreset(preset);
+        }
+
+        GamePreset GetSelectedPreset()
+        {
+            if (cmbPreset == null) return null;
+            return cmbPreset.SelectedItem as GamePreset;
+        }
+
+        void UpdatePresetComboTooltip()
+        {
+            if (tip == null || cmbPreset == null) return;
+            GamePreset p = GetSelectedPreset();
+            if (p == null)
+            {
+                tip.SetToolTip(cmbPreset, "ยังไม่มี Preset ที่บันทึกไว้ — กด \"บันทึกเป็น Preset\" เพื่อสร้างใหม่");
+                return;
+            }
+            string mode = p.IsVip ? "เซิฟ VIP" : "เซิฟปกติ";
+            string accInfo = (p.AccountIds != null && p.AccountIds.Count > 0)
+                ? (p.AccountIds.Count + " บัญชี")
+                : "ใช้บัญชีที่ติ๊กไว้ปัจจุบัน";
+            tip.SetToolTip(cmbPreset, p.DisplayLabel() + " • " + mode + " • " + accInfo);
+        }
+
+        List<KeyValuePair<long, string>> BuildPresetAccountChoices()
+        {
+            List<KeyValuePair<long, string>> list = new List<KeyValuePair<long, string>>();
+            for (int i = 0; i < accounts.Count; i++)
+            {
+                RobloxAccount a = accounts[i];
+                if (a != null && a.UserId > 0)
+                    list.Add(new KeyValuePair<long, string>(a.UserId, a.DisplayLabel()));
+            }
+            return list;
+        }
+
+        void OnPresetSelectionChanged()
+        {
+            UpdatePresetComboTooltip();
+        }
+
+        void OnLaunchPresetClick()
+        {
+            GamePreset p = GetSelectedPreset();
+            if (p == null)
+            {
+                ShowMessage("ยังไม่มี Preset ที่เลือก", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            LaunchPreset(p);
+        }
+
+        void LaunchPreset(GamePreset preset)
+        {
+            if (preset == null) return;
+
+            LaunchTargetSpec spec;
+            string parseErr;
+            if (!GamePresetHelper.TryBuildLaunchTarget(preset, out spec, out parseErr))
+            {
+                ShowMessage(parseErr, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            List<RobloxAccount> selected;
+            int missing;
+            string accErr;
+            if (!GamePresetHelper.ResolveTargetAccounts(preset, accounts, out selected, out missing, out accErr))
+            {
+                ShowMessage(accErr, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            if (!IsActive)
+            {
+                DialogResult r = ShowMessage(
+                    "สถานะ Multi-Instance ยังไม่พร้อม (Failed) — หากมี Roblox เดิมหรือโหมด TrayMode ค้างอยู่ อาจเปิดได้เพียงจอเดียว\n\n" +
+                    "แนะนำให้กด \"ปิด Roblox ทั้งหมด\" ก่อน ต้องการดำเนินการเปิดต่อหรือไม่?",
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+                if (r != DialogResult.Yes) return;
+            }
+
+            // Sync Page 1 inputs with the launched preset and persist
+            bool prevLoading = loadingSettings;
+            loadingSettings = true;
+            try
+            {
+                rbVip.Checked = preset.IsVip;
+                rbNormal.Checked = !preset.IsVip;
+                UpdateServerModeLabels();
+                txtServerInput.Text = preset.GameInput ?? "";
+                txtJobId.Text = preset.JobId ?? "";
+            }
+            finally
+            {
+                loadingSettings = prevLoading;
+            }
+
+            AppSettings s = AppSettings.Current;
+            s.LaunchVipMode = preset.IsVip;
+            if (preset.IsVip)
+            {
+                s.LastVipLink = preset.GameInput ?? "";
+                s.LastVipLinkCode = preset.JobId ?? "";
+            }
+            else
+            {
+                s.LastGameInput = preset.GameInput ?? "";
+                s.LastJobId = preset.JobId ?? "";
+            }
+            AppSettings.SaveSoon();
+
+            string markErr;
+            presetStore.MarkUsed(preset.Id, out markErr);
+            RefreshPresetsUi(preset.Id);
+
+            showingSelectedAccountNote = false;
+            launcher.EnqueueLaunch(selected, spec);
+            UpdateLauncherUi();
+
+            if (missing > 0)
+            {
+                showingSelectedAccountNote = true;
+                lblLaunchStatus.ForeColor = DarkTheme.Warning;
+                lblLaunchStatus.Text = "เปิด Preset \"" + preset.Name + "\" (" + selected.Count +
+                    " บัญชี • ข้าม " + missing + " บัญชีที่ถูกลบไปแล้ว)";
+            }
+
+            if (!Visible && tray != null)
+            {
+                try
+                {
+                    tray.ShowBalloonTip(2500, "RobloxMulti — เปิด Preset",
+                        preset.DisplayLabel() + " (" + selected.Count + " บัญชี)", ToolTipIcon.Info);
+                }
+                catch { }
+            }
+        }
+
+        void OnSavePresetClick()
+        {
+            GamePreset draft = new GamePreset();
+            draft.ServerMode = rbVip.Checked ? PresetServerMode.Vip : PresetServerMode.Normal;
+            draft.GameInput = (txtServerInput.Text ?? "").Trim();
+            draft.JobId = (txtJobId.Text ?? "").Trim();
+            draft.AccountIds = GetCheckedAccountIds();
+
+            using (PresetEditorDialog dlg = new PresetEditorDialog(BuildPresetAccountChoices(), draft, false))
+            {
+                if (dlg.ShowDialog(this) == DialogResult.OK && dlg.Result != null)
+                {
+                    string err;
+                    if (!presetStore.Add(dlg.Result, out err))
+                    {
+                        ShowMessage(err ?? "บันทึก Preset ไม่สำเร็จ", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        return;
+                    }
+                    RefreshPresetsUi(dlg.Result.Id);
+                    showingSelectedAccountNote = true;
+                    lblLaunchStatus.ForeColor = DarkTheme.Success;
+                    lblLaunchStatus.Text = "บันทึก Preset \"" + dlg.Result.DisplayLabel() + "\" แล้ว";
+                }
+            }
+        }
+
+        void OnEditPresetClick()
+        {
+            GamePreset current = GetSelectedPreset();
+            if (current == null)
+            {
+                ShowMessage("กรุณาเลือก Preset ที่ต้องการแก้ไขก่อน", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            using (PresetEditorDialog dlg = new PresetEditorDialog(BuildPresetAccountChoices(), current, true))
+            {
+                if (dlg.ShowDialog(this) == DialogResult.OK && dlg.Result != null)
+                {
+                    string err;
+                    if (!presetStore.Update(dlg.Result, out err))
+                    {
+                        ShowMessage(err ?? "อัปเดต Preset ไม่สำเร็จ", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        return;
+                    }
+                    RefreshPresetsUi(dlg.Result.Id);
+                    showingSelectedAccountNote = true;
+                    lblLaunchStatus.ForeColor = DarkTheme.Success;
+                    lblLaunchStatus.Text = "อัปเดต Preset \"" + dlg.Result.DisplayLabel() + "\" แล้ว";
+                }
+            }
+        }
+
+        void OnDeletePresetClick()
+        {
+            GamePreset current = GetSelectedPreset();
+            if (current == null)
+            {
+                ShowMessage("กรุณาเลือก Preset ที่ต้องการลบก่อน", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            DialogResult r = ShowMessage(
+                "ต้องการลบ Preset \"" + current.DisplayLabel() + "\" หรือไม่?",
+                MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+            if (r != DialogResult.Yes) return;
+
+            string err;
+            if (!presetStore.Delete(current.Id, out err))
+            {
+                ShowMessage(err ?? "ลบ Preset ไม่สำเร็จ", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            RefreshPresetsUi(null);
+            showingSelectedAccountNote = true;
+            lblLaunchStatus.ForeColor = DarkTheme.Muted;
+            lblLaunchStatus.Text = "ลบ Preset \"" + current.DisplayLabel() + "\" แล้ว";
+        }
+
+        // ---------------------------- Window Arranger ----------------------------
+        int GetSelectedArrangeColumns()
+        {
+            if (cmbArrangeCols == null) return 0;
+            int idx = cmbArrangeCols.SelectedIndex;
+            if (idx >= 0 && idx < ArrangeColChoices.Length) return ArrangeColChoices[idx];
+            return 0;
+        }
+
+        int GetSelectedMonitorIndex()
+        {
+            if (cmbArrangeMonitor == null || cmbArrangeMonitor.SelectedIndex < 0) return 0;
+            return cmbArrangeMonitor.SelectedIndex;
+        }
+
+        List<long> GetAccountOrderUserIds()
+        {
+            List<long> ids = new List<long>();
+            for (int i = 0; i < accounts.Count; i++)
+            {
+                if (accounts[i] != null && accounts[i].UserId > 0)
+                    ids.Add(accounts[i].UserId);
+            }
+            return ids;
+        }
+
+        void OnArrangeGridClick()
+        {
+            int cols = GetSelectedArrangeColumns();
+            int monIdx = GetSelectedMonitorIndex();
+            List<int> order = launcher != null ? launcher.GetOrderedPids(GetAccountOrderUserIds()) : null;
+            int count = WindowArranger.ArrangeGrid(cols, monIdx, order);
+            ApplyWindowTitlesIfEnabled();
+
+            if (lblWindowsStatus != null)
+            {
+                if (count > 0)
+                {
+                    lblWindowsStatus.ForeColor = DarkTheme.Success;
+                    lblWindowsStatus.Text = "จัดเรียงหน้าต่างแบบตาราง (Grid) แล้ว " + count + " หน้าต่าง (" +
+                        (cols <= 0 ? "Auto" : (cols + " คอลัมน์")) + " • จอ " + (monIdx + 1) + ")";
+                }
+                else
+                {
+                    lblWindowsStatus.ForeColor = DarkTheme.Muted;
+                    lblWindowsStatus.Text = "ไม่พบหน้าต่าง Roblox ที่เปิดอยู่สำหรับจัดเรียง";
+                }
+            }
+        }
+
+        void OnArrangeCascadeClick()
+        {
+            int monIdx = GetSelectedMonitorIndex();
+            List<int> order = launcher != null ? launcher.GetOrderedPids(GetAccountOrderUserIds()) : null;
+            int count = WindowArranger.ArrangeCascade(monIdx, order);
+            ApplyWindowTitlesIfEnabled();
+
+            if (lblWindowsStatus != null)
+            {
+                if (count > 0)
+                {
+                    lblWindowsStatus.ForeColor = DarkTheme.Success;
+                    lblWindowsStatus.Text = "จัดเรียงหน้าต่างแบบซ้อน (Cascade) แล้ว " + count + " หน้าต่าง (จอ " + (monIdx + 1) + ")";
+                }
+                else
+                {
+                    lblWindowsStatus.ForeColor = DarkTheme.Muted;
+                    lblWindowsStatus.Text = "ไม่พบหน้าต่าง Roblox ที่เปิดอยู่สำหรับจัดเรียง";
+                }
+            }
+        }
+
+        void OnRestoreAllWindowsClick()
+        {
+            int count = WindowArranger.RestoreAll();
+            ApplyWindowTitlesIfEnabled();
+            if (lblWindowsStatus != null)
+            {
+                lblWindowsStatus.ForeColor = count > 0 ? DarkTheme.Success : DarkTheme.Muted;
+                lblWindowsStatus.Text = count > 0
+                    ? "กู้คืนหน้าต่าง Roblox ที่ย่ออยู่แล้ว " + count + " หน้าต่าง"
+                    : "ไม่มีหน้าต่าง Roblox ที่ย่ออยู่";
+            }
+        }
+
+        void OnMinimizeAllWindowsClick()
+        {
+            int count = WindowArranger.MinimizeAll();
+            if (lblWindowsStatus != null)
+            {
+                lblWindowsStatus.ForeColor = count > 0 ? DarkTheme.Text : DarkTheme.Muted;
+                lblWindowsStatus.Text = count > 0
+                    ? "ย่อหน้าต่าง Roblox แล้ว " + count + " หน้าต่าง"
+                    : "ไม่พบหน้าต่าง Roblox ที่เปิดอยู่";
+            }
+        }
+
+        void ApplyWindowTitlesIfEnabled()
+        {
+            if (launcher == null || chkRenameWindows == null || !chkRenameWindows.Checked) return;
+            Dictionary<int, string> map = launcher.GetPidTitleSnapshot();
+            if (map != null && map.Count > 0)
+                WindowArranger.ApplyTitles(map);
+        }
+
+        void CheckPendingAutoArrange()
+        {
+            if (launcher == null) return;
+            int batch = launcher.CompletedBatchCount;
+            if (batch != lastHandledBatchCount)
+            {
+                lastHandledBatchCount = batch;
+                if (chkAutoArrange != null && chkAutoArrange.Checked)
+                {
+                    List<int> pids = launcher.GetActiveSessionPids();
+                    if (pids != null && pids.Count > 0)
+                    {
+                        autoArrangePending = true;
+                        autoArrangeTargetPids = pids;
+                        autoArrangeDeadlineUtc = DateTime.UtcNow.AddSeconds(12);
+                    }
+                }
+            }
+
+            if (!autoArrangePending) return;
+
+            bool ready = false;
+            if (autoArrangeTargetPids == null || autoArrangeTargetPids.Count == 0)
+            {
+                ready = true;
+            }
+            else
+            {
+                int visibleTarget = WindowArranger.CountWindowsForPids(autoArrangeTargetPids);
+                if (visibleTarget >= autoArrangeTargetPids.Count || DateTime.UtcNow >= autoArrangeDeadlineUtc)
+                    ready = true;
+            }
+
+            if (ready)
+            {
+                autoArrangePending = false;
+                autoArrangeTargetPids = null;
+                int cols = GetSelectedArrangeColumns();
+                int monIdx = GetSelectedMonitorIndex();
+                List<int> order = launcher.GetOrderedPids(GetAccountOrderUserIds());
+                int arranged = WindowArranger.ArrangeGrid(cols, monIdx, order);
+                ApplyWindowTitlesIfEnabled();
+                if (arranged > 0 && lblWindowsStatus != null)
+                {
+                    lblWindowsStatus.ForeColor = DarkTheme.Success;
+                    lblWindowsStatus.Text = "จัดเรียงอัตโนมัติหลังเปิดครบแล้ว " + arranged + " หน้าต่าง (" +
+                        (cols <= 0 ? "Auto" : (cols + " คอลัมน์")) + " • จอ " + (monIdx + 1) + ")";
+                }
+            }
+        }
+
         static ToolTip CreateDarkToolTip()
         {
             ToolTip tt = new ToolTip();
@@ -1013,23 +2077,33 @@ namespace RobloxMulti
         protected override void OnShown(EventArgs e)
         {
             base.OnShown(e);
+            InitializeRuntime(true);
+        }
 
-            int running = CountRoblox();
-            if (running > 0)
+        void InitializeRuntime(bool interactive)
+        {
+            if (enginesStarted) return;
+            enginesStarted = true;
+
+            if (interactive)
             {
-                int visible = AntiAfkEngine.FindRobloxWindows().Count;
-                string hint = visible == 0
-                    ? " (อาจเป็นโปรเซสพื้นหลัง / TrayMode ที่ไม่มีหน้าต่าง)"
-                    : "";
-                DialogResult r = MessageBox.Show(this,
-                    "ตรวจพบ Roblox กำลังทำงานอยู่ " + running + " โปรเซส" + hint + "\n" +
-                    "ต้องปิด Roblox ที่เปิดอยู่ก่อน โปรแกรมจึงจะเปิดหลายหน้าต่างได้\n\n" +
-                    "ต้องการปิด Roblox ทั้งหมดตอนนี้เลยหรือไม่?\n\n" +
-                    "Roblox is already running. It must be closed first. Close all Roblox processes now?",
-                    "RobloxMulti", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
-                if (r == DialogResult.Yes)
+                int running = CountRoblox();
+                if (running > 0)
                 {
-                    KillAllRoblox(false);
+                    int visible = AntiAfkEngine.FindRobloxWindows().Count;
+                    string hint = visible == 0
+                        ? " (อาจเป็นโปรเซสพื้นหลัง / TrayMode ที่ไม่มีหน้าต่าง)"
+                        : "";
+                    DialogResult r = MessageBox.Show(this,
+                        "ตรวจพบ Roblox กำลังทำงานอยู่ " + running + " โปรเซส" + hint + "\n" +
+                        "ต้องปิด Roblox ที่เปิดอยู่ก่อน โปรแกรมจึงจะเปิดหลายหน้าต่างได้\n\n" +
+                        "ต้องการปิด Roblox ทั้งหมดตอนนี้เลยหรือไม่?\n\n" +
+                        "Roblox is already running. It must be closed first. Close all Roblox processes now?",
+                        "RobloxMulti", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+                    if (r == DialogResult.Yes)
+                    {
+                        KillAllRoblox(false);
+                    }
                 }
             }
 
@@ -1123,6 +2197,7 @@ namespace RobloxMulti
         {
             uiTickCount++;
             if (!IsActive) ActivateSingleton(false);
+            CheckPendingAutoArrange();
             UpdateUi((uiTickCount % 2) == 0);
         }
 
@@ -1132,6 +2207,10 @@ namespace RobloxMulti
             {
                 cachedRobloxCount = CountRoblox();
                 cachedVisibleWindows = cachedRobloxCount > 0 ? AntiAfkEngine.FindRobloxWindows().Count : 0;
+                if (cachedRobloxCount > 0)
+                    ApplyWindowTitlesIfEnabled();
+                else if (launcher != null)
+                    launcher.PrunePidMap(new int[0]);
             }
             int count = cachedRobloxCount;
             int visible = cachedVisibleWindows;
@@ -1202,10 +2281,83 @@ namespace RobloxMulti
             }
         }
 
+        void OnServerModeChanged(bool isVip)
+        {
+            UpdateServerModeLabels();
+            if (loadingSettings) return;
+
+            AppSettings s = AppSettings.Current;
+            s.LaunchVipMode = isVip;
+            bool prevLoading = loadingSettings;
+            loadingSettings = true;
+            try
+            {
+                if (isVip)
+                {
+                    txtServerInput.Text = s.LastVipLink ?? "";
+                    txtJobId.Text = s.LastVipLinkCode ?? "";
+                }
+                else
+                {
+                    txtServerInput.Text = s.LastGameInput ?? "";
+                    txtJobId.Text = s.LastJobId ?? "";
+                }
+            }
+            finally
+            {
+                loadingSettings = prevLoading;
+            }
+            AppSettings.SaveSoon();
+        }
+
+        void OnLaunchInputsChanged()
+        {
+            if (loadingSettings) return;
+            AppSettings s = AppSettings.Current;
+            if (rbVip.Checked)
+            {
+                s.LastVipLink = txtServerInput.Text ?? "";
+                s.LastVipLinkCode = txtJobId.Text ?? "";
+            }
+            else
+            {
+                s.LastGameInput = txtServerInput.Text ?? "";
+                s.LastJobId = txtJobId.Text ?? "";
+            }
+            AppSettings.SaveSoon();
+        }
+
+        List<long> GetCheckedAccountIds()
+        {
+            List<long> ids = new List<long>();
+            for (int i = 0; i < accounts.Count; i++)
+            {
+                RobloxAccount a = accounts[i];
+                if (a != null && a.Checked && a.UserId > 0)
+                    ids.Add(a.UserId);
+            }
+            return ids;
+        }
+
+        void SaveSelectedAccountIds()
+        {
+            if (loadingSettings) return;
+            AppSettings.Current.SetSelectedAccountIds(GetCheckedAccountIds());
+            AppSettings.SaveSoon();
+        }
+
         void LoadSavedAccounts()
         {
             string err;
             accounts = accountStore.Load(out err);
+            AppSettings s = AppSettings.Current;
+            if (s.HasSelectedAccountIds && s.SelectedAccountIds != null)
+            {
+                for (int i = 0; i < accounts.Count; i++)
+                {
+                    accounts[i].Checked = s.SelectedAccountIds.Contains(accounts[i].UserId);
+                }
+            }
             RefreshAccountsList();
             if (!string.IsNullOrEmpty(err))
                 lblLaunchStatus.Text = err;
@@ -1269,6 +2421,7 @@ namespace RobloxMulti
             accounts[index].Checked = !accounts[index].Checked;
             string err;
             accountStore.Save(accounts, out err);
+            SaveSelectedAccountIds();
             lstAccounts.Invalidate();
         }
 
@@ -1278,6 +2431,7 @@ namespace RobloxMulti
             foreach (RobloxAccount acc in accounts) acc.Checked = value;
             string err;
             accountStore.Save(accounts, out err);
+            SaveSelectedAccountIds();
             lstAccounts.Invalidate();
         }
 
@@ -1501,6 +2655,7 @@ namespace RobloxMulti
                     AccountStore.UpsertAccount(accounts, captured);
                     string saveErr;
                     accountStore.Save(accounts, out saveErr);
+                    SaveSelectedAccountIds();
                     RefreshAccountsList();
                     lblLaunchStatus.Text = "เพิ่มบัญชีแล้ว (Quick Sign-In): " + captured.DisplayLabel() +
                         (saveErr != null ? " (" + saveErr + ")" : "");
@@ -1646,6 +2801,7 @@ namespace RobloxMulti
                     AccountStore.UpsertAccount(accounts, captured);
                     string saveErr;
                     accountStore.Save(accounts, out saveErr);
+                    SaveSelectedAccountIds();
                     RefreshAccountsList();
                     lblLaunchStatus.Text = "เพิ่มบัญชีแล้ว (Edge): " + captured.DisplayLabel() +
                         (saveErr != null ? " (" + saveErr + ")" : "");
@@ -1757,6 +2913,7 @@ namespace RobloxMulti
                     AccountStore.UpsertAccount(accounts, validated);
                     string saveErr;
                     accountStore.Save(accounts, out saveErr);
+                    SaveSelectedAccountIds();
                     RefreshAccountsList();
                     lblLaunchStatus.Text = "เพิ่มบัญชีแล้ว: " + validated.DisplayLabel() +
                         (saveErr != null ? " (" + saveErr + ")" : "");
@@ -1782,6 +2939,7 @@ namespace RobloxMulti
             accounts.RemoveAt(idx);
             string err;
             accountStore.Save(accounts, out err);
+            SaveSelectedAccountIds();
             RefreshAccountsList();
             lblLaunchStatus.Text = "ลบบัญชี " + target.DisplayLabel() + " แล้ว";
         }
@@ -1965,6 +3123,11 @@ namespace RobloxMulti
                 lblResourceStatus.Text = value ? "กำลังเปิดโหมดประหยัดทรัพยากร..." : "ปิดอยู่ (กำลังคืนค่าปกติ...)";
                 lblResourceStatus.ForeColor = value ? DarkTheme.Text : DarkTheme.Muted;
                 UpdateTrayTooltip(IsActive, cachedRobloxCount);
+                if (!loadingSettings)
+                {
+                    AppSettings.Current.ResourceSaverEnabled = value;
+                    AppSettings.SaveSoon();
+                }
             }
             finally
             {
@@ -2041,6 +3204,11 @@ namespace RobloxMulti
                 lblAfkStatus.Text = value ? "กำลังเปิดใช้งาน Anti-AFK..." : "ปิดอยู่ (Anti-AFK disabled)";
                 lblAfkStatus.ForeColor = value ? DarkTheme.Text : DarkTheme.Muted;
                 UpdateTrayTooltip(IsActive, cachedRobloxCount);
+                if (!loadingSettings)
+                {
+                    AppSettings.Current.AfkEnabled = value;
+                    AppSettings.SaveSoon();
+                }
             }
             finally
             {
@@ -2080,15 +3248,14 @@ namespace RobloxMulti
             if (ps.Length == 0)
             {
                 if (confirm)
-                    MessageBox.Show(this, "ไม่มี Roblox เปิดอยู่", "RobloxMulti",
-                        MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    ShowMessage("ไม่มี Roblox เปิดอยู่", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
             if (confirm)
             {
-                DialogResult r = MessageBox.Show(this,
+                DialogResult r = ShowMessage(
                     "ต้องการปิด Roblox ทั้งหมด " + ps.Length + " โปรเซสหรือไม่?",
-                    "RobloxMulti", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Question);
                 if (r != DialogResult.Yes)
                 {
                     foreach (Process p in ps) p.Dispose();
@@ -2096,6 +3263,8 @@ namespace RobloxMulti
                 }
             }
 
+            autoArrangePending = false;
+            autoArrangeTargetPids = null;
             if (launcher != null) launcher.StopAllSessions();
 
             int failed = 0;
@@ -2117,8 +3286,8 @@ namespace RobloxMulti
             }
             if (failed > 0)
             {
-                MessageBox.Show(this, "ปิดไม่สำเร็จ " + failed + " โปรเซส (ลองเปิดโปรแกรมแบบ Run as administrator)",
-                    "RobloxMulti", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                ShowMessage("ปิดไม่สำเร็จ " + failed + " โปรเซส (ลองเปิดโปรแกรมแบบ Run as administrator)",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
             if (!IsActive) ActivateSingleton(false);
             UpdateUi(true);
@@ -2126,6 +3295,9 @@ namespace RobloxMulti
 
         void HideToTray()
         {
+            if (Visible && WindowState == FormWindowState.Normal)
+                AppSettings.Current.SetWindowLocation(Location);
+            AppSettings.Flush();
             Hide();
             if (!balloonShown)
             {
@@ -2158,12 +3330,16 @@ namespace RobloxMulti
                 HideToTray();
                 return;
             }
+            if (Visible && WindowState == FormWindowState.Normal)
+                AppSettings.Current.SetWindowLocation(Location);
+            AppSettings.Save();
             base.OnFormClosing(e);
         }
 
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
             timer.Stop();
+            AppSettings.Shutdown();
             if (launcher != null)
             {
                 launcher.Dispose();

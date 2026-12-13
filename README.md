@@ -1,20 +1,28 @@
-# RobloxMulti v1.4 — หลายหน้าต่าง + Quick Sign-In + เปิดเกมหลายบัญชี (VIP/ปกติ) + Auto-Rejoin + Anti-AFK + ปรับ RAM
+# RobloxMulti v1.5.0 — หลายหน้าต่าง + เกมโปรด (Preset) + จัดเรียงหน้าต่าง + บันทึกตั้งค่าอัตโนมัติ + Quick Sign-In + Auto-Rejoin + Anti-AFK + ปรับ RAM
 
-โปรแกรมบน Windows ในดีไซน์ **Windows 11 Dark Dashboard** ที่ช่วยให้เปิด Roblox (RobloxPlayerBeta.exe) ได้หลายหน้าต่างพร้อมกัน พร้อมล็อกอินด้วย **Quick Sign-In (โค้ด 6 หลัก / QR Code)** หรือ Edge Login, เปิดเกมหลายบัญชีเข้าเซิฟปกติหรือเซิฟ VIP, Auto-Rejoin เมื่อหลุด, กันหลุด AFK 20 นาที (Error 278), ปรับ/ลด RAM และลดการใช้ทรัพยากร CPU/GPU
-*(A modern Windows 11 Dark Dashboard tool for multi-instance Roblox, native Quick Sign-In, Edge CDP login, VIP/Normal multi-launch, Auto-Rejoin, 20-min Anti-AFK, soft RAM caps, and PC resource saving — external APIs only.)*
+โปรแกรมบน Windows ในดีไซน์ **Windows 11 Dark Dashboard** ที่ช่วยให้เปิด Roblox (RobloxPlayerBeta.exe) ได้หลายหน้าต่างพร้อมกัน พร้อม **เกมโปรด (Game Presets)** เปิดเกมหลายบัญชีในคลิกเดียว, **จัดเรียงหน้าต่างอัตโนมัติ (Grid/Cascade) & ตั้งชื่อหน้าต่างตามบัญชี**, **จดจำการตั้งค่าทุกอย่าง + เปิดพร้อม Windows**, ล็อกอินด้วย **Quick Sign-In (โค้ด 6 หลัก / QR Code)** หรือ Edge Login, เปิดเกมเข้าเซิฟปกติหรือเซิฟ VIP, Auto-Rejoin เมื่อหลุด, กันหลุด AFK 20 นาที (Error 278), ปรับ/ลด RAM และลดการใช้ทรัพยากร CPU/GPU
+*(A modern Windows 11 Dark Dashboard tool for multi-instance Roblox with settings persistence & Start with Windows, one-click Game Presets, DPI-safe Window Grid/Cascade arrangement & account window titles, native Quick Sign-In, Edge CDP login, VIP/Normal multi-launch, Auto-Rejoin, 20-min Anti-AFK, soft RAM caps, and PC resource saving — external APIs only.)*
+
+## สิ่งใหม่ใน v1.5.0 (What's New)
+
+- **บันทึกการตั้งค่าทั้งหมดอัตโนมัติ + เปิดพร้อม Windows**: จำทุกตัวเลือก (Anti-AFK, RAM, Resource Saver, ลิงก์เกมปกติ/VIP ล่าสุด, รายการบัญชีที่ติ๊กไว้, หน้าเมนู และตำแหน่งหน้าต่าง) ลงใน `%LocalAppData%\RobloxMulti\settings.json` พร้อมตัวเลือก **"เปิดพร้อม Windows"** (HKCU Run) และ **"เริ่มแบบซ่อนในถาดระบบ"** (รองรับพารามิเตอร์ `--tray`)
+- **เกมโปรด / Preset เปิดคลิกเดียว**: บันทึกชื่อเกม + เซิฟปกติหรือ VIP + ชุดบัญชีไว้เป็น Preset ใน `%LocalAppData%\RobloxMulti\presets.json` กดเปิดได้ทันทีทั้งจากหน้าแรกและเมนูคลิกขวาในถาดระบบ (**เปิด Preset ▸**)
+- **จัดเรียงหน้าต่าง Roblox & ตั้งชื่อตามบัญชี**: ปุ่มจัดเรียงหน้าต่างแบบ **Grid** (เลือกจำนวนคอลัมน์ Auto / 2 / 3 / 4 และเลือกจอภาพได้, รองรับ DPI/DWM border โดยไม่แย่งโฟกัส), **Cascade**, กู้คืน/ย่อทั้งหมด, **จัดเรียงอัตโนมัติหลังเปิดครบ**, และเปลี่ยนชื่อหัวหน้าต่าง Roblox เป็น `Roblox — ชื่อบัญชี (@username)` อัตโนมัติ
 
 ## วิธีใช้งาน
 
 1. **ปิด Roblox ทั้งหมดก่อน** (รวมถึงโปรเซสพื้นหลัง TrayMode ถ้ามี — โปรแกรมจะถามให้ปิดให้ตอนเปิด)
-2. ดับเบิลคลิก `dist\RobloxMulti.exe`
+2. ดับเบิลคลิก `dist\RobloxMulti.exe` (หรือส่งอาร์กิวเมนต์ `dist\RobloxMulti.exe --tray` เพื่อเปิดแบบซ่อนในถาดระบบทันที)
 3. ตรวจดูที่แถบด้านบนว่าสถานะขึ้นเป็นสีเขียว **`Active`**
 4. ในหน้า **"เปิดเกม / บัญชี"**:
    - กด **`Quick Sign-In (โค้ด 6 หลัก / QR)`** เพื่อสแกน QR หรือกรอกโค้ด 6 หลักจากมือถือ/เว็บ Roblox (ไม่ต้องพิมพ์รหัสผ่าน!) หรือกด **`ล็อกอินผ่าน Edge`** / **`ใส่ Cookie`**
    - ติ๊กเลือกบัญชีที่ต้องการเปิดพร้อมกัน เลือก **เซิฟปกติ (Normal)** หรือ **เซิฟ VIP (Private Server)** แล้ววางลิงก์เกม/VIP หรือ Place ID
+   - กด **"บันทึกเป็น Preset"** เพื่อเก็บเป็นเกมโปรดไว้เปิดครั้งต่อไปในคลิกเดียว (หรือเลือกจากช่อง **Preset** แล้วกด **"เปิด Preset"**)
    - กด **"เปิดเกมบัญชีที่เลือก"** โปรแกรมจะทยอยเปิดทีละหน้าต่างตามเวลาหน่วง (ค่าเริ่มต้น 7 วินาที) พร้อมแสดงสถานะของแต่ละบัญชี
    - หรือจะเปิดเกมเองจากเบราว์เซอร์/แอป Roblox ตามปกติก็ได้เช่นกัน
-5. **ห้ามปิดโปรแกรมนี้ระหว่างเล่น** กดปุ่ม X หรือ **"ซ่อน"** เพื่อพับไว้ที่ถาดระบบมุมขวาล่างได้
-6. เล่นเสร็จแล้วกด **"ออก"** (หรือคลิกขวาที่ไอคอนในถาดระบบ → ออก)
+5. ในหน้า **"จัดหน้าต่าง / ตั้งค่า"**: กด **"จัดเรียงหน้าต่าง (Grid)"** เพื่อจัดจอให้เป็นระเบียบ หรือเปิด **"จัดเรียงอัตโนมัติหลังเปิดครบ"** และ **"ตั้งชื่อหน้าต่างตามบัญชี"**
+6. **ห้ามปิดโปรแกรมนี้ระหว่างเล่น** กดปุ่ม X หรือ **"ซ่อน"** เพื่อพับไว้ที่ถาดระบบมุมขวาล่างได้ (คลิกขวาที่ไอคอนถาดระบบเพื่อ **เปิด Preset** หรือ **จัดเรียงหน้าต่าง** ได้ทันที)
+7. เล่นเสร็จแล้วกด **"ออก"** (หรือคลิกขวาที่ไอคอนในถาดระบบ → ออก)
 
 ### ปุ่มและหน้าเมนูด้านซ้าย (Windows 11 Dark Dashboard)
 
@@ -25,7 +33,7 @@
 | `Active` / `Failed` • `N หน้าต่าง` • `RAM N MB` | แสดงสถานะ Multi-Instance, จำนวนหน้าต่าง Roblox และ RAM กายภาพรวมแบบเรียลไทม์ |
 | ปิด Roblox ทั้งหมด | ปิดทุกโปรเซส RobloxPlayerBeta.exe (และหยุด Auto-Rejoin อัตโนมัติ) |
 | ลองใหม่ | ใช้เมื่อสถานะเป็น `Failed` (หลังจากปิด Roblox แล้ว) |
-| ซ่อน / ออก | ซ่อนไปที่ถาดระบบ หรือปิดโปรแกรม (คืนค่า Mutex, Sleep, CPU, Core, RAM ให้เป็นปกติ) |
+| ซ่อน / ออก | ซ่อนไปที่ถาดระบบ หรือปิดโปรแกรม (บันทึกการตั้งค่าและคืนค่า Mutex, Sleep, CPU, Core, RAM ให้เป็นปกติ) |
 
 #### หน้า 1: เปิดเกม / บัญชี
 
@@ -35,8 +43,9 @@
 | ล็อกอินผ่าน Edge | เปิดหน้าต่าง Edge แบบแยกโปรไฟล์เพื่อล็อกอิน Roblox (รองรับรหัสผ่าน, CAPTCHA, 2FA, Quick Sign-In) แล้วเก็บ `.ROBLOSECURITY` แบบเข้ารหัส DPAPI |
 | ใส่ Cookie | วาง `.ROBLOSECURITY` ด้วยตัวเอง (ช่องกรอกแบบซ่อนตัวอักษร) พร้อมตรวจสอบสิทธิ์ทันที |
 | เช็ค / ลบ / เลือกทั้งหมด / ไม่เลือก | ตรวจสถานะ Cookie, ลบบัญชี, หรือติ๊กเลือกหลายบัญชีอย่างรวดเร็ว (พร้อมแถบสถานะ `พร้อมเปิด` / `รอคิว` / `PID ...` / `Rejoin`) |
-| เซิฟปกติ (Normal) | ใส่ Place ID หรือลิงก์เกม (`roblox.com/games/<id>/...`) และ Job ID (ไม่บังคับ) |
-| เซิฟ VIP (Private Server) | ใส่ลิงก์แชร์ VIP (`roblox.com/share?code=...&type=Server`), ลิงก์ `?privateServerLinkCode=...`, หรือ Place ID + LinkCode |
+| Preset (`เปิด Preset` / `บันทึกเป็น Preset` / `แก้ไข` / `ลบ`) | เลือกและเปิดเกมโปรดในคลิกเดียว (เรียงตามที่ใช้ล่าสุด) บันทึกเซิฟปกติ/VIP + ชุดบัญชี หรือแก้ไข/ลบ Preset ได้ทันที (เรียกใช้จากเมนูถาดระบบได้ด้วย) |
+| เซิฟปกติ (Normal) | ใส่ Place ID หรือลิงก์เกม (`roblox.com/games/<id>/...`) และ Job ID (ไม่บังคับ) — จดจำแยกจากโหมด VIP |
+| เซิฟ VIP (Private Server) | ใส่ลิงก์แชร์ VIP (`roblox.com/share?code=...&type=Server`), ลิงก์ `?privateServerLinkCode=...`, หรือ Place ID + LinkCode — จดจำแยกจากโหมดปกติ |
 | เข้าใหม่เมื่อหลุด (Auto-Rejoin) | ตรวจจับ Log ของ Roblox และเปิดกลับเข้าเซิฟเดิมให้อัตโนมัติเมื่อหลุดจากเน็ต/Error 277/278/279 หรือเกมปิดกะทันหัน |
 | หน่วง/จอ (`5` / `7` / `10` / `15` วิ) | หน่วงเวลาระหว่างการเปิดแต่ละบัญชีเพื่อไม่ให้ตัวตรวจจับซ้ำของ Roblox ค้าง |
 | เปิดเกมบัญชีที่เลือก / หยุดคิว / Rejoin | ทยอยเปิดเกมให้ทุกบัญชีที่ติ๊กไว้ หรือหยุดคิว/Auto-Rejoin |
@@ -71,7 +80,27 @@
 | คืนพลังเต็มเมื่อคลิกเข้าจอที่เล่นอยู่ | คืน Priority Normal + ปิด EcoQoS + เปิดครบทุก Core ให้หน้าต่าง Roblox ที่คุณคลิกเล่นอยู่ทันที |
 | ตั้งค่าประหยัดใน Roblox (30 FPS / กราฟิก 1) | ปุ่มช่วยปรับ `FramerateCap=30` และ `SavedQualityLevel=1` ใน `GlobalBasicSettings_13.xml` (**ใช้ได้เฉพาะตอนปิด Roblox หมดแล้ว** มีไฟล์สำรอง `.bak`) |
 
+#### หน้า 5: จัดหน้าต่าง / ตั้งค่า
+
+| ตัวเลือก | หน้าที่ |
+|---|---|
+| คอลัมน์ (`อัตโนมัติ (Auto)` / `2` / `3` / `4` คอลัมน์) | กำหนดจำนวนคอลัมน์เมื่อจัดเรียงหน้าต่างแบบตาราง (Auto คำนวณ `ceil(sqrt(n))` อัตโนมัติ) |
+| จอภาพ | เลือกจอภาพเป้าหมายที่ต้องการจัดเรียงหน้าต่าง (รองรับหลายจอภาพและ Working Area ไม่ทับ Taskbar) |
+| ตั้งชื่อหน้าต่างตามบัญชี | เปลี่ยนชื่อหัวหน้าต่าง Roblox ที่เปิดจากโปรแกรมเป็น `Roblox — DisplayName (@username)` และคอยตั้งชื่อให้ใหม่หาก Roblox รีเซ็ตชื่อ (ไม่ยุ่งกับหน้าต่างที่เปิดเอง) |
+| จัดเรียงอัตโนมัติหลังเปิดครบ | จัดเรียงหน้าต่างแบบ Grid ให้อัตโนมัติเมื่อคิวเปิดเกมเปิดครบทุกบัญชี |
+| จัดเรียงหน้าต่าง (Grid) / เรียงซ้อน (Cascade) / กู้คืนทั้งหมด | จัดเรียงหรือกู้คืนหน้าต่าง Roblox ทั้งหมดทันทีโดยไม่แย่งโฟกัส (เรียกใช้จากเมนูถาดระบบได้ด้วย) |
+| เปิดพร้อม Windows | เพิ่ม/ลบ รายการเริ่มต้นใน `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` พร้อมพารามิเตอร์ `--tray` |
+| เริ่มแบบซ่อนในถาดระบบ | เมื่อเปิดโปรแกรมจะซ่อนไปที่ถาดระบบทันทีโดยไม่เด้งหน้าต่างขึ้นมาบัง |
+
 หน้าต่างจะแสดงจำนวน Roblox ที่เปิดอยู่ (อัปเดตทุก ~2 วินาที) พร้อมสถานะตัวเปิดเกม, Anti-AFK, ปริมาณ RAM จริง/Commit และสถานะประหยัดทรัพยากร (อัปเดตทุก ~1 วินาที)
+
+## เกมโปรด (Presets), จัดเรียงหน้าต่าง & การเก็บตั้งค่า (v1.5.0)
+
+- **ไฟล์ข้อมูลทั้งหมด (ไม่เก็บ Cookie ใน JSON)**:
+  - `%LocalAppData%\RobloxMulti\accounts.dat`: บัญชีและ `.ROBLOSECURITY` เข้ารหัสด้วย Windows DPAPI เท่านั้น
+  - `%LocalAppData%\RobloxMulti\settings.json`: การตั้งค่าทุกหน้า (บันทึกแบบหน่วงเวลา ~800ms + เขียนแบบ atomic; หากไฟล์เสียหายจะสำรอง `.corrupt` และใช้ค่าเริ่มต้นให้อัตโนมัติ)
+  - `%LocalAppData%\RobloxMulti\presets.json`: รายการเกมโปรด เก็บเฉพาะชื่อ, โหมดเซิฟ, ลิงก์/Place ID, JobId/LinkCode และ `AccountIds` (ไม่มี Cookie)
+- **จัดเรียงหน้าต่างอย่างแม่นยำ (DPI-Safe & No Focus Stealing)**: ใช้ `DwmGetWindowAttribute(DWMWA_EXTENDED_FRAME_BOUNDS)` ชดเชยขอบเงาโปร่งใสของ Windows 10/11 เพื่อให้ตารางชิดขอบสวยงาม และใช้ `SW_SHOWNOACTIVATE` + `SWP_NOACTIVATE | SWP_NOZORDER` เพื่อไม่แย่งโฟกัสขณะคุณใช้งานโปรแกรมอื่น
 
 ## กันหลุด AFK 20 นาที (Anti-AFK)
 
@@ -117,7 +146,7 @@ Roblox ป้องกันการเปิดซ้ำด้วย named ker
 โปรแกรมนี้จะสร้างและ **ถือ Mutex ไว้ทั้งสองชื่อ** ตลอดเวลาที่โปรแกรมเปิดอยู่
 — ชื่อ `ROBLOX_singletonEvent` ต้องถูกจองด้วย *Mutex* (คนละชนิดกับ Event ที่ Roblox ใช้) เพื่อให้ Roblox สร้าง Event ไม่สำเร็จและไม่รู้ว่ามีตัวอื่นเปิดอยู่
 ด้วยเหตุนี้จึงต้องเปิดโปรแกรม **ก่อน** Roblox: ถ้ามี Roblox เปิดอยู่ก่อน ชื่อนั้นจะถูก Roblox จองไว้ และสถานะจะเป็น "ไม่สำเร็จ" จนกว่าจะปิด Roblox ทั้งหมด (จากนั้นโปรแกรมจะเปิดใช้งานเองอัตโนมัติ)
-(แนวทางเดียวกับ MultiBloxy / Roblox Account Manager) — ไม่มีการแก้ไขไฟล์เกมของ Roblox หรือ inject เข้าหน่วยความจำใด ๆ (ทั้งระบบ Multi-Instance, Anti-AFK, ปรับ RAM และประหยัดทรัพยากร ใช้ Windows API ภายนอกและการตั้งค่าทางการของ Roblox ล้วน ๆ)
+(แนวทางเดียวกับ MultiBloxy / Roblox Account Manager) — ไม่มีการแก้ไขไฟล์เกมของ Roblox หรือ inject เข้าหน่วยความจำใด ๆ (ทั้งระบบ Multi-Instance, จัดเรียงหน้าต่าง, Anti-AFK, ปรับ RAM และประหยัดทรัพยากร ใช้ Windows API ภายนอกและการตั้งค่าทางการของ Roblox ล้วน ๆ)
 
 ## Build จากซอร์สโค้ด
 
@@ -127,4 +156,4 @@ Roblox ป้องกันการเปิดซ้ำด้วย named ker
 build.bat
 ```
 
-ผลลัพธ์: `dist\RobloxMulti.exe` (ซอร์สโค้ดอยู่ที่ `src\RobloxMulti.cs`, `src\ModernUi.cs`, `src\AntiAfk.cs`, `src\ResourceSaver.cs`, `src\RobloxAccounts.cs` และ `src\RobloxLauncher.cs`)
+ผลลัพธ์: `dist\RobloxMulti.exe` (ซอร์สโค้ดอยู่ที่ `src\RobloxMulti.cs`, `src\ModernUi.cs`, `src\AntiAfk.cs`, `src\ResourceSaver.cs`, `src\RobloxAccounts.cs`, `src\RobloxLauncher.cs`, `src\AppSettings.cs`, `src\GamePresets.cs` และ `src\WindowArranger.cs`)
