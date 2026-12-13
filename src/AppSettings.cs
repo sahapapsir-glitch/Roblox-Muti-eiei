@@ -86,6 +86,12 @@ namespace RobloxMulti
         public bool RenameWindowsToAccount { get; set; }
         public bool AutoArrangeAfterLaunch { get; set; }
 
+        // ---------------------------- Cloud Vault ----------------------------
+        /// <summary>Base URL of the Cloudflare Workers Cloud Vault server (no credentials stored here).</summary>
+        public string CloudServerUrl { get; set; }
+        /// <summary>Automatically sync changes with Cloud Vault when logged in.</summary>
+        public bool CloudAutoSync { get; set; }
+
         public AppSettings()
         {
             Version = CurrentVersion;
@@ -125,6 +131,9 @@ namespace RobloxMulti
             ArrangeMonitorIndex = 0;
             RenameWindowsToAccount = true;
             AutoArrangeAfterLaunch = false;
+
+            CloudServerUrl = "";
+            CloudAutoSync = true;
         }
 
         // =====================================================================
@@ -439,8 +448,76 @@ namespace RobloxMulti
             LastJobId = CleanString(LastJobId);
             LastVipLink = CleanString(LastVipLink);
             LastVipLinkCode = CleanString(LastVipLinkCode);
+            CloudServerUrl = CleanString(CloudServerUrl).TrimEnd('/');
             if (SelectedAccountIds == null) SelectedAccountIds = new List<long>();
             if (SelectedAccountIds.Count > 0) HasSelectedAccountIds = true;
+        }
+
+        /// <summary>Exports portable (non-machine-specific) settings as a camelCase dictionary for Cloud Vault sync.</summary>
+        public Dictionary<string, object> ToCloudDictionary()
+        {
+            Sanitize();
+            Dictionary<string, object> d = new Dictionary<string, object>();
+            d["version"] = CurrentVersion;
+            d["afkEnabled"] = AfkEnabled;
+            d["afkIntervalMinutes"] = AfkIntervalMinutes;
+            d["afkIncludeMinimized"] = AfkIncludeMinimized;
+            d["afkPreventSleep"] = AfkPreventSleep;
+            d["ramMode"] = RamMode;
+            d["ramSkipForeground"] = RamSkipForeground;
+            d["resourceSaverEnabled"] = ResourceSaverEnabled;
+            d["cpuPriority"] = CpuPriority;
+            d["ecoQoS"] = EcoQoS;
+            d["affinity"] = Affinity;
+            d["autoMinimizeSeconds"] = AutoMinimizeSeconds;
+            d["boostActiveWindow"] = BoostActiveWindow;
+            d["launchVipMode"] = LaunchVipMode;
+            d["lastGameInput"] = LastGameInput ?? "";
+            d["lastJobId"] = LastJobId ?? "";
+            d["lastVipLink"] = LastVipLink ?? "";
+            d["lastVipLinkCode"] = LastVipLinkCode ?? "";
+            d["launchDelaySeconds"] = LaunchDelaySeconds;
+            d["autoRejoin"] = AutoRejoin;
+            d["hasSelectedAccountIds"] = HasSelectedAccountIds;
+            d["selectedAccountIds"] = SelectedAccountIds != null ? new List<long>(SelectedAccountIds) : new List<long>();
+            d["arrangeColumns"] = ArrangeColumns;
+            d["renameWindowsToAccount"] = RenameWindowsToAccount;
+            d["autoArrangeAfterLaunch"] = AutoArrangeAfterLaunch;
+            d["startMinimizedToTray"] = StartMinimizedToTray;
+            return d;
+        }
+
+        /// <summary>Applies portable settings received from Cloud Vault (case-insensitive keys; preserves local window position and server URL).</summary>
+        public void ApplyFromCloudDictionary(Dictionary<string, object> cloudDict)
+        {
+            if (cloudDict == null || cloudDict.Count == 0) return;
+
+            Dictionary<string, object> ci = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+            foreach (KeyValuePair<string, object> kv in cloudDict)
+            {
+                if (!string.IsNullOrEmpty(kv.Key)) ci[kv.Key] = kv.Value;
+            }
+
+            // Build a PascalCase dict limited to portable keys so machine-local settings are never overwritten.
+            string[] portable = new string[]
+            {
+                "AfkEnabled", "AfkIntervalMinutes", "AfkIncludeMinimized", "AfkPreventSleep",
+                "RamMode", "RamSkipForeground",
+                "ResourceSaverEnabled", "CpuPriority", "EcoQoS", "Affinity", "AutoMinimizeSeconds", "BoostActiveWindow",
+                "LaunchVipMode", "LastGameInput", "LastJobId", "LastVipLink", "LastVipLinkCode",
+                "LaunchDelaySeconds", "AutoRejoin", "HasSelectedAccountIds", "SelectedAccountIds",
+                "ArrangeColumns", "RenameWindowsToAccount", "AutoArrangeAfterLaunch", "StartMinimizedToTray"
+            };
+
+            Dictionary<string, object> mapped = new Dictionary<string, object>();
+            for (int i = 0; i < portable.Length; i++)
+            {
+                object v;
+                if (ci.TryGetValue(portable[i], out v)) mapped[portable[i]] = v;
+            }
+
+            ApplyDictionary(this, mapped);
+            Sanitize();
         }
 
         static int Clamp(int value, int min, int max, int fallback)

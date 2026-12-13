@@ -1,0 +1,14 @@
+name = "robloxmulti-vault"
+main = "src/index.js"
+compatibility_date = "2025-10-01"
+
+[vars]
+# Set to "false" after creating your account(s) to make this Worker private to existing users only.
+ALLOW_REGISTRATION = "true"
+SESSION_TTL_DAYS = "30"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "robloxmulti-vault"
+# Replace with the database_id output from: npx wrangler d1 create robloxmulti-vault
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"

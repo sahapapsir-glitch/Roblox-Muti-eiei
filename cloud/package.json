@@ -1,0 +1,14 @@
+{
+  "name": "robloxmulti-cloud-vault",
+  "version": "1.6.0",
+  "private": true,
+  "type": "module",
+  "description": "Zero-Knowledge E2EE Cloud Account & Web Vault backend for RobloxMulti on Cloudflare Workers + D1",
+  "scripts": {
+    "test": "node test/test.mjs",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "db:init:local": "wrangler d1 execute robloxmulti-vault --local --file=./schema.sql",
+    "db:init:remote": "wrangler d1 execute robloxmulti-vault --remote --file=./schema.sql"
+  }
+}

@@ -443,6 +443,32 @@ namespace RobloxMulti
             }
         }
 
+        public bool ReplaceAll(IEnumerable<GamePreset> incoming, out string error)
+        {
+            error = null;
+            lock (sync)
+            {
+                presets.Clear();
+                if (incoming != null)
+                {
+                    foreach (GamePreset p in incoming)
+                    {
+                        if (p == null) continue;
+                        GamePreset copy = p.Clone();
+                        if (string.IsNullOrEmpty(copy.Id)) copy.Id = Guid.NewGuid().ToString("D");
+                        copy.Name = (copy.Name ?? "").Trim();
+                        copy.GameInput = (copy.GameInput ?? "").Trim();
+                        copy.JobId = (copy.JobId ?? "").Trim();
+                        if (string.IsNullOrEmpty(copy.Name) || string.IsNullOrEmpty(copy.GameInput)) continue;
+                        if (copy.CreatedUtc == DateTime.MinValue) copy.CreatedUtc = DateTime.UtcNow;
+                        presets.Add(copy);
+                    }
+                }
+                presets.Sort(ComparePresets);
+                return SaveUnsafe(out error);
+            }
+        }
+
         public bool MarkUsed(string id)
         {
             string ignored;

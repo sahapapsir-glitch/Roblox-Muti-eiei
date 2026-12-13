@@ -25,14 +25,37 @@ namespace RobloxMulti
         public bool Checked { get; set; }
         public long AddedUtcTicks { get; set; }
         public long LastValidatedUtcTicks { get; set; }
+        public string LoginPassword { get; set; }
+        public string Email { get; set; }
+        public string TwoFactorBackup { get; set; }
+        public string Notes { get; set; }
+        public string Tag { get; set; }
+
+        public bool HasCookie()
+        {
+            return !string.IsNullOrEmpty(Cookie) && Cookie.Trim().Length > 0;
+        }
+
+        public bool HasSecrets()
+        {
+            return !string.IsNullOrEmpty(LoginPassword) ||
+                   !string.IsNullOrEmpty(Email) ||
+                   !string.IsNullOrEmpty(TwoFactorBackup) ||
+                   !string.IsNullOrEmpty(Notes);
+        }
 
         public string DisplayLabel()
         {
             string dn = DisplayName ?? "";
             string un = Username ?? "";
+            string baseLabel;
             if (string.IsNullOrEmpty(dn) || string.Equals(dn, un, StringComparison.OrdinalIgnoreCase))
-                return string.IsNullOrEmpty(un) ? ("ID: " + UserId) : un;
-            return dn + " (@" + un + ")";
+                baseLabel = string.IsNullOrEmpty(un) ? ("ID: " + UserId) : un;
+            else
+                baseLabel = dn + " (@" + un + ")";
+            if (!string.IsNullOrEmpty(Tag))
+                return "[" + Tag.Trim() + "] " + baseLabel;
+            return baseLabel;
         }
     }
 
@@ -87,7 +110,10 @@ namespace RobloxMulti
                 {
                     foreach (RobloxAccount a in env.Accounts)
                     {
-                        if (a != null && a.UserId > 0 && !string.IsNullOrEmpty(a.Cookie))
+                        if (a == null) continue;
+                        bool hasIdentity = (a.UserId > 0 && !string.IsNullOrEmpty(a.Cookie)) ||
+                                           !string.IsNullOrEmpty(a.Username);
+                        if (hasIdentity)
                             list.Add(a);
                     }
                 }
@@ -110,7 +136,7 @@ namespace RobloxMulti
                     Directory.CreateDirectory(dir);
 
                 StoreEnvelope env = new StoreEnvelope();
-                env.Version = 1;
+                env.Version = 2;
                 env.Accounts = accounts ?? new List<RobloxAccount>();
                 string text = json.Serialize(env);
                 byte[] plain = Encoding.UTF8.GetBytes(text);
@@ -135,10 +161,25 @@ namespace RobloxMulti
             if (list == null || incoming == null) return;
             for (int i = 0; i < list.Count; i++)
             {
-                if (list[i].UserId == incoming.UserId)
+                RobloxAccount cur = list[i];
+                if (cur == null) continue;
+
+                bool matchById = incoming.UserId > 0 && cur.UserId == incoming.UserId;
+                bool matchByUsername = !string.IsNullOrEmpty(incoming.Username) &&
+                                       !string.IsNullOrEmpty(cur.Username) &&
+                                       string.Equals(cur.Username, incoming.Username, StringComparison.OrdinalIgnoreCase) &&
+                                       (cur.UserId <= 0 || incoming.UserId <= 0);
+                if (matchById || matchByUsername)
                 {
-                    incoming.Checked = list[i].Checked;
-                    incoming.AddedUtcTicks = list[i].AddedUtcTicks > 0 ? list[i].AddedUtcTicks : incoming.AddedUtcTicks;
+                    incoming.Checked = cur.Checked;
+                    incoming.AddedUtcTicks = cur.AddedUtcTicks > 0 ? cur.AddedUtcTicks : incoming.AddedUtcTicks;
+                    if (incoming.UserId <= 0 && cur.UserId > 0) incoming.UserId = cur.UserId;
+                    if (string.IsNullOrEmpty(incoming.Cookie) && !string.IsNullOrEmpty(cur.Cookie)) incoming.Cookie = cur.Cookie;
+                    if (string.IsNullOrEmpty(incoming.LoginPassword)) incoming.LoginPassword = cur.LoginPassword;
+                    if (string.IsNullOrEmpty(incoming.Email)) incoming.Email = cur.Email;
+                    if (string.IsNullOrEmpty(incoming.TwoFactorBackup)) incoming.TwoFactorBackup = cur.TwoFactorBackup;
+                    if (string.IsNullOrEmpty(incoming.Notes)) incoming.Notes = cur.Notes;
+                    if (string.IsNullOrEmpty(incoming.Tag)) incoming.Tag = cur.Tag;
                     list[i] = incoming;
                     return;
                 }
