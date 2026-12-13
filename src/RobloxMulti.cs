@@ -11,7 +11,7 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("RobloxMulti")]
 [assembly: System.Reflection.AssemblyProduct("RobloxMulti")]
-[assembly: System.Reflection.AssemblyVersion("1.6.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.7.0.0")]
 
 namespace RobloxMulti
 {
@@ -85,14 +85,17 @@ namespace RobloxMulti
         static readonly int[] AutoMinChoices = new int[] { 0, 15, 30, 60 };
         static readonly int[] StaggerChoices = new int[] { 5, 7, 10, 15 };
         static readonly int[] ArrangeColChoices = new int[] { 0, 2, 3, 4 };
+        static readonly int[] FreezeThresholdChoices = new int[] { 30, 45, 60, 90 };
 
         readonly AccountStore accountStore = new AccountStore();
         readonly GamePresetStore presetStore = new GamePresetStore();
+        readonly FreezeDetector freezeDetector = new FreezeDetector();
         List<RobloxAccount> accounts = new List<RobloxAccount>();
 
         AntiAfkEngine antiAfk;
         ResourceSaverEngine resourceSaver;
         RobloxLauncherEngine launcher;
+        WebhookNotifier webhookNotifier;
 
         // Top Header & Status Strip
         DoubleBufferedPanel pnlHeader;
@@ -139,7 +142,11 @@ namespace RobloxMulti
         DarkButton btnImportCookie;
         DarkButton btnRefreshAccounts;
         DarkButton btnRemoveAccount;
+        DarkTextBox txtAccountSearch;
+        DarkComboBox cmbAccountTagFilter;
+        DarkButton btnBulkImport;
         DarkAccountListBox lstAccounts;
+        ContextMenuStrip accountContextMenu;
 
         DarkCard cardLaunch;
         Label lblPreset;
@@ -220,6 +227,11 @@ namespace RobloxMulti
         Label lblAppSettingsTitle;
         CheckBox chkStartWithWindows;
         CheckBox chkStartMinimizedToTray;
+        CheckBox chkFreezeDetect;
+        Label lblFreezeThreshold;
+        DarkComboBox cmbFreezeThreshold;
+        DarkButton btnWebhookSettings;
+        Label lblWebhookStatus;
         DarkButton btnCheckUpdate;
         Label lblUpdateStatus;
         Label lblSettingsNote;
@@ -270,10 +282,12 @@ namespace RobloxMulti
         ToolStripMenuItem trayCheckUpdate;
         System.Windows.Forms.Timer timer;
         System.Windows.Forms.Timer cloudAutoSyncTimer;
+        System.Windows.Forms.Timer hourlySummaryTimer;
 
         bool suppressInitialShow;
         bool enginesStarted;
         bool loadingSettings;
+        bool refreshingTagFilter;
         int currentPageIndex;
         int lastHandledBatchCount;
         bool autoArrangePending;
@@ -291,6 +305,8 @@ namespace RobloxMulti
         int uiTickCount;
         int cachedRobloxCount;
         int cachedVisibleWindows;
+        int monitorProbeBusy;
+        volatile Dictionary<long, AccountRuntimeMetrics> latestAccountMetrics = new Dictionary<long, AccountRuntimeMetrics>();
         string lastSeenLauncherStatus;
         bool showingSelectedAccountNote;
         Icon appIcon;
@@ -300,7 +316,7 @@ namespace RobloxMulti
             AppSettings loadedSettings = AppSettings.Load();
             this.suppressInitialShow = startInTrayArg || loadedSettings.StartMinimizedToTray;
 
-            Text = "RobloxMulti v1.6.0 — Cloud Vault • หลายหน้าต่าง • Preset • จัดหน้าต่าง • Anti-AFK • RAM";
+            Text = "RobloxMulti v1.7.0 — คุมรายบัญชี • กันเกมค้าง • แจ้งเตือน • กลุ่มบัญชี • Cloud Vault • Anti-AFK";
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
@@ -326,6 +342,8 @@ namespace RobloxMulti
             antiAfk = new AntiAfkEngine();
             resourceSaver = new ResourceSaverEngine(antiAfk);
             launcher = new RobloxLauncherEngine();
+            launcher.AlertRaised += OnLauncherAlert;
+            webhookNotifier = new WebhookNotifier(WebhookConfigStore.Load());
 
             loadingSettings = true;
             try
@@ -346,6 +364,7 @@ namespace RobloxMulti
                         txtCloudServer.Text = cloudSession.ServerUrl;
                 }
                 UpdateCloudUiState();
+                UpdateWebhookStatusUi();
             }
             finally
             {
@@ -363,6 +382,10 @@ namespace RobloxMulti
                 cloudAutoSyncTimer.Stop();
                 TriggerAutoCloudPushIfEnabled();
             };
+
+            hourlySummaryTimer = new System.Windows.Forms.Timer();
+            hourlySummaryTimer.Interval = 3600000;
+            hourlySummaryTimer.Tick += delegate { OnHourlySummaryTick(); };
         }
 
         void ApplyLoadedSettings(AppSettings s)
@@ -451,6 +474,14 @@ namespace RobloxMulti
             chkRenameWindows.Checked = s.RenameWindowsToAccount;
             chkAutoArrange.Checked = s.AutoArrangeAfterLaunch;
 
+            // Freeze Detector (v1.7)
+            chkFreezeDetect.Checked = s.FreezeDetectEnabled;
+            freezeDetector.Enabled = s.FreezeDetectEnabled;
+            int freezeIdx = AppSettings.IndexOfChoice(FreezeThresholdChoices, s.FreezeThresholdSeconds, 1);
+            cmbFreezeThreshold.SelectedIndex = freezeIdx;
+            cmbFreezeThreshold.Enabled = s.FreezeDetectEnabled;
+            freezeDetector.HungThresholdSeconds = FreezeThresholdChoices[freezeIdx];
+
             // Cloud Vault
             if (txtCloudServer != null) txtCloudServer.Text = s.CloudServerUrl ?? "";
             if (chkCloudAutoSync != null) chkCloudAutoSync.Checked = s.CloudAutoSync;
@@ -516,9 +547,9 @@ namespace RobloxMulti
             pnlHeader.Controls.Add(lblTitle);
 
             lblSub = new Label();
-            lblSub.Text = "v1.6.0 • Cloud Vault";
+            lblSub.Text = "v1.7.0 • Control & Alerts";
             lblSub.Location = new Point(56, 34);
-            lblSub.Size = new Size(134, 18);
+            lblSub.Size = new Size(140, 18);
             lblSub.Font = new Font("Leelawadee UI", 8.2f);
             lblSub.ForeColor = DarkTheme.Muted;
             pnlHeader.Controls.Add(lblSub);
@@ -707,7 +738,11 @@ namespace RobloxMulti
             pageWindowSettings.Visible = index == 4;
             pageCloud.Visible = index == 5;
 
-            if (index == 4) RefreshMonitorList(false);
+            if (index == 4)
+            {
+                RefreshMonitorList(false);
+                UpdateWebhookStatusUi();
+            }
             if (index == 5) UpdateCloudUiState();
             if (!loadingSettings)
             {
@@ -720,14 +755,15 @@ namespace RobloxMulti
         {
             cardAccounts = new DarkCard();
             cardAccounts.Location = new Point(0, 0);
-            cardAccounts.Size = new Size(564, 212);
+            cardAccounts.Size = new Size(564, 234);
             pageLaunch.Controls.Add(cardAccounts);
 
+            // Row 1 (y = 8..32)
             lblAccountsTitle = new Label();
             lblAccountsTitle.Text = "บัญชี Roblox (เข้ารหัส DPAPI / Cloud)";
-            lblAccountsTitle.Location = new Point(14, 11);
-            lblAccountsTitle.Size = new Size(274, 22);
-            lblAccountsTitle.Font = new Font("Leelawadee UI", 10f, FontStyle.Bold);
+            lblAccountsTitle.Location = new Point(14, 10);
+            lblAccountsTitle.Size = new Size(274, 20);
+            lblAccountsTitle.Font = new Font("Leelawadee UI", 9.6f, FontStyle.Bold);
             lblAccountsTitle.ForeColor = DarkTheme.Text;
             cardAccounts.Controls.Add(lblAccountsTitle);
 
@@ -735,8 +771,8 @@ namespace RobloxMulti
             btnAccountSecrets.Kind = DarkButtonKind.Secondary;
             btnAccountSecrets.Text = "รหัส/โน้ต";
             btnAccountSecrets.Font = new Font("Leelawadee UI", 8.4f, FontStyle.Bold);
-            btnAccountSecrets.Location = new Point(294, 9);
-            btnAccountSecrets.Size = new Size(78, 25);
+            btnAccountSecrets.Location = new Point(294, 8);
+            btnAccountSecrets.Size = new Size(78, 24);
             btnAccountSecrets.Click += delegate { OnEditAccountSecretsClick(); };
             tip.SetToolTip(btnAccountSecrets, "ดู/แก้ไขรหัสผ่าน อีเมล 2FA Backup และโน้ตของบัญชีที่เลือก (ดับเบิลคลิกที่ชื่อบัญชีได้)");
             cardAccounts.Controls.Add(btnAccountSecrets);
@@ -744,27 +780,30 @@ namespace RobloxMulti
             btnSelectAll = new DarkButton();
             btnSelectAll.Kind = DarkButtonKind.Ghost;
             btnSelectAll.Text = "เลือกทั้งหมด";
-            btnSelectAll.Font = new Font("Leelawadee UI", 8.5f);
-            btnSelectAll.Location = new Point(378, 9);
-            btnSelectAll.Size = new Size(88, 25);
+            btnSelectAll.Font = new Font("Leelawadee UI", 8.4f);
+            btnSelectAll.Location = new Point(378, 8);
+            btnSelectAll.Size = new Size(88, 24);
             btnSelectAll.Click += delegate { SetAllAccountsChecked(true); };
+            tip.SetToolTip(btnSelectAll, "ติ๊กเลือกทุกบัญชีที่แสดงอยู่ในกลุ่ม/คำค้นหาปัจจุบัน");
             cardAccounts.Controls.Add(btnSelectAll);
 
             btnDeselectAll = new DarkButton();
             btnDeselectAll.Kind = DarkButtonKind.Ghost;
             btnDeselectAll.Text = "ไม่เลือก";
-            btnDeselectAll.Font = new Font("Leelawadee UI", 8.5f);
-            btnDeselectAll.Location = new Point(472, 9);
-            btnDeselectAll.Size = new Size(78, 25);
+            btnDeselectAll.Font = new Font("Leelawadee UI", 8.4f);
+            btnDeselectAll.Location = new Point(472, 8);
+            btnDeselectAll.Size = new Size(78, 24);
             btnDeselectAll.Click += delegate { SetAllAccountsChecked(false); };
+            tip.SetToolTip(btnDeselectAll, "ยกเลิกการติ๊กทุกบัญชีที่แสดงอยู่ในกลุ่ม/คำค้นหาปัจจุบัน");
             cardAccounts.Controls.Add(btnDeselectAll);
 
+            // Row 2 (y = 37..65)
             btnQuickSignIn = new DarkButton();
             btnQuickSignIn.Kind = DarkButtonKind.Primary;
             btnQuickSignIn.Text = "Quick Sign-In (โค้ด 6 หลัก / QR)";
-            btnQuickSignIn.Location = new Point(14, 40);
-            btnQuickSignIn.Size = new Size(196, 30);
-            btnQuickSignIn.Font = new Font("Leelawadee UI", 9f, FontStyle.Bold);
+            btnQuickSignIn.Location = new Point(14, 37);
+            btnQuickSignIn.Size = new Size(196, 28);
+            btnQuickSignIn.Font = new Font("Leelawadee UI", 8.8f, FontStyle.Bold);
             btnQuickSignIn.Click += delegate { OnQuickSignInClick(); };
             tip.SetToolTip(btnQuickSignIn, "ล็อกอินด้วยโค้ด 6 หลักหรือ QR Code จากแอป/เว็บ Roblox");
             cardAccounts.Controls.Add(btnQuickSignIn);
@@ -772,8 +811,8 @@ namespace RobloxMulti
             btnLoginEdge = new DarkButton();
             btnLoginEdge.Kind = DarkButtonKind.Secondary;
             btnLoginEdge.Text = "ล็อกอินผ่าน Edge";
-            btnLoginEdge.Location = new Point(216, 40);
-            btnLoginEdge.Size = new Size(118, 30);
+            btnLoginEdge.Location = new Point(216, 37);
+            btnLoginEdge.Size = new Size(118, 28);
             btnLoginEdge.Click += delegate { OnLoginEdgeClick(); };
             tip.SetToolTip(btnLoginEdge, "เปิดหน้าต่าง Edge แยกโปรไฟล์ (รองรับรหัสผ่าน, CAPTCHA, 2FA, QR)");
             cardAccounts.Controls.Add(btnLoginEdge);
@@ -781,16 +820,16 @@ namespace RobloxMulti
             btnImportCookie = new DarkButton();
             btnImportCookie.Kind = DarkButtonKind.Secondary;
             btnImportCookie.Text = "ใส่ Cookie";
-            btnImportCookie.Location = new Point(340, 40);
-            btnImportCookie.Size = new Size(88, 30);
+            btnImportCookie.Location = new Point(340, 37);
+            btnImportCookie.Size = new Size(88, 28);
             btnImportCookie.Click += delegate { OnImportCookieClick(); };
             cardAccounts.Controls.Add(btnImportCookie);
 
             btnRefreshAccounts = new DarkButton();
             btnRefreshAccounts.Kind = DarkButtonKind.Secondary;
             btnRefreshAccounts.Text = "เช็ค";
-            btnRefreshAccounts.Location = new Point(434, 40);
-            btnRefreshAccounts.Size = new Size(60, 30);
+            btnRefreshAccounts.Location = new Point(434, 37);
+            btnRefreshAccounts.Size = new Size(60, 28);
             btnRefreshAccounts.Click += delegate { OnValidateAllAccounts(); };
             tip.SetToolTip(btnRefreshAccounts, "ตรวจสอบว่า Cookie ของทุกบัญชียังใช้งานได้อยู่หรือไม่");
             cardAccounts.Controls.Add(btnRefreshAccounts);
@@ -798,39 +837,84 @@ namespace RobloxMulti
             btnRemoveAccount = new DarkButton();
             btnRemoveAccount.Kind = DarkButtonKind.Danger;
             btnRemoveAccount.Text = "ลบ";
-            btnRemoveAccount.Location = new Point(500, 40);
-            btnRemoveAccount.Size = new Size(50, 30);
+            btnRemoveAccount.Location = new Point(500, 37);
+            btnRemoveAccount.Size = new Size(50, 28);
             btnRemoveAccount.Click += delegate { OnRemoveSelectedAccount(); };
             cardAccounts.Controls.Add(btnRemoveAccount);
 
+            // Row 3: Search / Tag Group Filter / Bulk Import (y = 71..99)
+            txtAccountSearch = new DarkTextBox();
+            txtAccountSearch.Location = new Point(14, 71);
+            txtAccountSearch.Size = new Size(236, 28);
+            txtAccountSearch.PlaceholderText = "ค้นหาชื่อ / กลุ่ม / อีเมล / โน้ต...";
+            txtAccountSearch.TextChanged += delegate { RefreshAccountsList(); };
+            cardAccounts.Controls.Add(txtAccountSearch);
+
+            cmbAccountTagFilter = new DarkComboBox();
+            cmbAccountTagFilter.Location = new Point(256, 71);
+            cmbAccountTagFilter.Size = new Size(184, 28);
+            cmbAccountTagFilter.Items.Add(AccountFilterHelper.AllTagsOption);
+            cmbAccountTagFilter.SelectedIndex = 0;
+            cmbAccountTagFilter.SelectedIndexChanged += delegate { OnAccountTagFilterChanged(); };
+            tip.SetToolTip(cmbAccountTagFilter, "กรองแสดงบัญชีตามกลุ่ม (Tag)");
+            cardAccounts.Controls.Add(cmbAccountTagFilter);
+
+            btnBulkImport = new DarkButton();
+            btnBulkImport.Kind = DarkButtonKind.Secondary;
+            btnBulkImport.Text = "นำเข้าชุด";
+            btnBulkImport.Font = new Font("Leelawadee UI", 8.6f, FontStyle.Bold);
+            btnBulkImport.Location = new Point(446, 71);
+            btnBulkImport.Size = new Size(104, 28);
+            btnBulkImport.Click += delegate { OnBulkImportClick(); };
+            tip.SetToolTip(btnBulkImport, "นำเข้าบัญชีหลายรายการพร้อมกัน (Cookie / user:pass / user:pass:cookie)");
+            cardAccounts.Controls.Add(btnBulkImport);
+
+            // Row 4: Account List (y = 104..224, height = 120)
             lstAccounts = new DarkAccountListBox();
-            lstAccounts.Location = new Point(14, 78);
-            lstAccounts.Size = new Size(536, 122);
+            lstAccounts.Location = new Point(14, 104);
+            lstAccounts.Size = new Size(536, 120);
             lstAccounts.ItemCheckToggled += OnAccountRowToggled;
             lstAccounts.SelectedIndexChanged += delegate { OnAccountSelectionChanged(); };
             lstAccounts.DoubleClick += delegate { OnEditAccountSecretsClick(); };
+
+            AccountContextCallbacks ctxCallbacks = new AccountContextCallbacks();
+            ctxCallbacks.OnFocusWindow = delegate(RobloxAccount acc) { OnContextFocusAccount(acc); };
+            ctxCallbacks.OnRejoinSingle = delegate(RobloxAccount acc) { OnContextRejoinAccount(acc); };
+            ctxCallbacks.OnKillSingle = delegate(RobloxAccount acc) { OnContextKillAccount(acc); };
+            ctxCallbacks.OnEditSecrets = delegate(RobloxAccount acc) { EditAccountSecrets(acc); };
+            ctxCallbacks.OnSetTag = delegate(RobloxAccount acc, string newTag) { OnContextSetAccountTag(acc, newTag); };
+            ctxCallbacks.OnValidateSingle = delegate(RobloxAccount acc) { OnContextValidateSingleAccount(acc); };
+            ctxCallbacks.OnRemoveSingle = delegate(RobloxAccount acc) { RemoveSingleAccount(acc); };
+
+            accountContextMenu = AccountContextMenuHelper.CreateMenu(
+                GetSelectedAccount,
+                IsAccountRunning,
+                delegate { return AccountFilterHelper.GetDistinctTags(accounts); },
+                ctxCallbacks);
+            lstAccounts.ContextMenuStrip = accountContextMenu;
             cardAccounts.Controls.Add(lstAccounts);
 
+            // Card 2: Launch & Presets (y = 242..456, height = 214)
             cardLaunch = new DarkCard();
-            cardLaunch.Location = new Point(0, 222);
-            cardLaunch.Size = new Size(564, 234);
+            cardLaunch.Location = new Point(0, 242);
+            cardLaunch.Size = new Size(564, 214);
             cardLaunch.Paint += delegate(object s, PaintEventArgs pe)
             {
                 using (Pen p = new Pen(DarkTheme.CardBorder, 1f))
-                    pe.Graphics.DrawLine(p, 14, 45, cardLaunch.Width - 14, 45);
+                    pe.Graphics.DrawLine(p, 14, 42, cardLaunch.Width - 14, 42);
             };
             pageLaunch.Controls.Add(cardLaunch);
 
-            // Preset bar (y = 11..39)
+            // Preset bar (y = 9..37)
             lblPreset = new Label();
             lblPreset.Text = "Preset:";
-            lblPreset.Location = new Point(14, 15);
-            lblPreset.Size = new Size(46, 22);
+            lblPreset.Location = new Point(14, 13);
+            lblPreset.Size = new Size(46, 20);
             lblPreset.ForeColor = DarkTheme.Muted;
             cardLaunch.Controls.Add(lblPreset);
 
             cmbPreset = new DarkComboBox();
-            cmbPreset.Location = new Point(62, 11);
+            cmbPreset.Location = new Point(62, 9);
             cmbPreset.Size = new Size(188, 28);
             cmbPreset.SelectedIndexChanged += delegate { OnPresetSelectionChanged(); };
             cardLaunch.Controls.Add(cmbPreset);
@@ -838,7 +922,7 @@ namespace RobloxMulti
             btnLaunchPreset = new DarkButton();
             btnLaunchPreset.Kind = DarkButtonKind.Primary;
             btnLaunchPreset.Text = "เปิด Preset";
-            btnLaunchPreset.Location = new Point(256, 11);
+            btnLaunchPreset.Location = new Point(256, 9);
             btnLaunchPreset.Size = new Size(76, 28);
             btnLaunchPreset.Font = new Font("Leelawadee UI", 8.5f, FontStyle.Bold);
             btnLaunchPreset.Click += delegate { OnLaunchPresetClick(); };
@@ -848,7 +932,7 @@ namespace RobloxMulti
             btnSavePreset = new DarkButton();
             btnSavePreset.Kind = DarkButtonKind.Secondary;
             btnSavePreset.Text = "บันทึกเป็น Preset";
-            btnSavePreset.Location = new Point(338, 11);
+            btnSavePreset.Location = new Point(338, 9);
             btnSavePreset.Size = new Size(112, 28);
             btnSavePreset.Font = new Font("Leelawadee UI", 8.5f);
             btnSavePreset.Click += delegate { OnSavePresetClick(); };
@@ -858,7 +942,7 @@ namespace RobloxMulti
             btnEditPreset = new DarkButton();
             btnEditPreset.Kind = DarkButtonKind.Secondary;
             btnEditPreset.Text = "แก้ไข";
-            btnEditPreset.Location = new Point(456, 11);
+            btnEditPreset.Location = new Point(456, 9);
             btnEditPreset.Size = new Size(46, 28);
             btnEditPreset.Font = new Font("Leelawadee UI", 8.5f);
             btnEditPreset.Click += delegate { OnEditPresetClick(); };
@@ -868,16 +952,17 @@ namespace RobloxMulti
             btnDeletePreset = new DarkButton();
             btnDeletePreset.Kind = DarkButtonKind.Danger;
             btnDeletePreset.Text = "ลบ";
-            btnDeletePreset.Location = new Point(508, 11);
+            btnDeletePreset.Location = new Point(508, 9);
             btnDeletePreset.Size = new Size(42, 28);
             btnDeletePreset.Font = new Font("Leelawadee UI", 8.5f);
             btnDeletePreset.Click += delegate { OnDeletePresetClick(); };
             tip.SetToolTip(btnDeletePreset, "ลบ Preset ที่เลือก");
             cardLaunch.Controls.Add(btnDeletePreset);
 
+            // Server mode row (y = 47..67)
             rbNormal = new RadioButton();
             rbNormal.Text = "เซิฟปกติ (Normal)";
-            rbNormal.Location = new Point(14, 52);
+            rbNormal.Location = new Point(14, 47);
             rbNormal.AutoSize = true;
             rbNormal.BackColor = DarkTheme.CardBg;
             rbNormal.ForeColor = DarkTheme.Text;
@@ -887,7 +972,7 @@ namespace RobloxMulti
 
             rbVip = new RadioButton();
             rbVip.Text = "เซิฟ VIP (Private Server)";
-            rbVip.Location = new Point(174, 52);
+            rbVip.Location = new Point(174, 47);
             rbVip.AutoSize = true;
             rbVip.BackColor = DarkTheme.CardBg;
             rbVip.ForeColor = DarkTheme.Text;
@@ -896,7 +981,7 @@ namespace RobloxMulti
 
             chkAutoRejoin = new CheckBox();
             chkAutoRejoin.Text = "เข้าใหม่เมื่อหลุด (Auto-Rejoin)";
-            chkAutoRejoin.Location = new Point(358, 52);
+            chkAutoRejoin.Location = new Point(358, 47);
             chkAutoRejoin.AutoSize = true;
             chkAutoRejoin.BackColor = DarkTheme.CardBg;
             chkAutoRejoin.ForeColor = DarkTheme.Text;
@@ -912,41 +997,43 @@ namespace RobloxMulti
             };
             cardLaunch.Controls.Add(chkAutoRejoin);
 
+            // Server input row (y = 71..99)
             lblServerInput = new Label();
             lblServerInput.Text = "Place ID / ลิงก์เกม:";
-            lblServerInput.Location = new Point(14, 84);
-            lblServerInput.Size = new Size(128, 22);
+            lblServerInput.Location = new Point(14, 75);
+            lblServerInput.Size = new Size(128, 20);
             lblServerInput.ForeColor = DarkTheme.Muted;
             cardLaunch.Controls.Add(lblServerInput);
 
             txtServerInput = new DarkTextBox();
-            txtServerInput.Location = new Point(146, 80);
+            txtServerInput.Location = new Point(146, 71);
             txtServerInput.Size = new Size(404, 28);
             txtServerInput.TextChanged += delegate { OnLaunchInputsChanged(); };
             cardLaunch.Controls.Add(txtServerInput);
 
+            // Job ID & stagger row (y = 104..132)
             lblJobId = new Label();
             lblJobId.Text = "Job ID (ไม่บังคับ):";
-            lblJobId.Location = new Point(14, 118);
-            lblJobId.Size = new Size(128, 22);
+            lblJobId.Location = new Point(14, 108);
+            lblJobId.Size = new Size(128, 20);
             lblJobId.ForeColor = DarkTheme.Muted;
             cardLaunch.Controls.Add(lblJobId);
 
             txtJobId = new DarkTextBox();
-            txtJobId.Location = new Point(146, 114);
+            txtJobId.Location = new Point(146, 104);
             txtJobId.Size = new Size(226, 28);
             txtJobId.TextChanged += delegate { OnLaunchInputsChanged(); };
             cardLaunch.Controls.Add(txtJobId);
 
             lblStagger = new Label();
             lblStagger.Text = "หน่วง/จอ:";
-            lblStagger.Location = new Point(382, 118);
+            lblStagger.Location = new Point(382, 108);
             lblStagger.AutoSize = true;
             lblStagger.ForeColor = DarkTheme.Muted;
             cardLaunch.Controls.Add(lblStagger);
 
             cmbStagger = new DarkComboBox();
-            cmbStagger.Location = new Point(454, 114);
+            cmbStagger.Location = new Point(454, 104);
             cmbStagger.Size = new Size(96, 28);
             foreach (int secs in StaggerChoices) cmbStagger.Items.Add(secs + " วิ");
             cmbStagger.SelectedIndex = 1; // 7 วิ
@@ -965,18 +1052,20 @@ namespace RobloxMulti
             };
             cardLaunch.Controls.Add(cmbStagger);
 
+            // Launch status (y = 136..168)
             lblLaunchStatus = new Label();
-            lblLaunchStatus.Location = new Point(14, 148);
-            lblLaunchStatus.Size = new Size(536, 36);
+            lblLaunchStatus.Location = new Point(14, 136);
+            lblLaunchStatus.Size = new Size(536, 32);
             lblLaunchStatus.ForeColor = DarkTheme.Muted;
-            lblLaunchStatus.Font = new Font("Leelawadee UI", 9f);
-            lblLaunchStatus.Text = "พร้อมเปิดเกม (กด \"Quick Sign-In\" หรือ \"ล็อกอินผ่าน Edge\" เพื่อเพิ่มบัญชี)";
+            lblLaunchStatus.Font = new Font("Leelawadee UI", 8.8f);
+            lblLaunchStatus.Text = "พร้อมเปิดเกม (คลิกขวาที่บัญชีเพื่อโฟกัส / Rejoin / ปิดเฉพาะจอ / ตั้งกลุ่ม)";
             cardLaunch.Controls.Add(lblLaunchStatus);
 
+            // Action buttons (y = 172..206)
             btnLaunchSelected = new DarkButton();
             btnLaunchSelected.Kind = DarkButtonKind.Primary;
             btnLaunchSelected.Text = "เปิดเกมบัญชีที่เลือก";
-            btnLaunchSelected.Location = new Point(14, 190);
+            btnLaunchSelected.Location = new Point(14, 172);
             btnLaunchSelected.Size = new Size(374, 34);
             btnLaunchSelected.Font = new Font("Leelawadee UI", 9.8f, FontStyle.Bold);
             btnLaunchSelected.Click += delegate { OnLaunchSelectedAccounts(); };
@@ -985,13 +1074,14 @@ namespace RobloxMulti
             btnStopQueue = new DarkButton();
             btnStopQueue.Kind = DarkButtonKind.Secondary;
             btnStopQueue.Text = "หยุดคิว / Rejoin";
-            btnStopQueue.Location = new Point(396, 190);
+            btnStopQueue.Location = new Point(396, 172);
             btnStopQueue.Size = new Size(154, 34);
             btnStopQueue.Click += delegate
             {
                 showingSelectedAccountNote = false;
                 autoArrangePending = false;
                 autoArrangeTargetPids = null;
+                freezeDetector.ClearAll();
                 launcher.StopAllSessions();
                 UpdateLauncherUi();
             };
@@ -1398,28 +1488,29 @@ namespace RobloxMulti
 
         void BuildWindowSettingsPage()
         {
+            // Card 1: Window Arrange (y = 0..204)
             cardWindows = new DarkCard();
             cardWindows.Location = new Point(0, 0);
-            cardWindows.Size = new Size(564, 238);
+            cardWindows.Size = new Size(564, 204);
             pageWindowSettings.Controls.Add(cardWindows);
 
             lblWindowsTitle = new Label();
             lblWindowsTitle.Text = "จัดเรียงหน้าต่าง Roblox & ตั้งชื่อตามบัญชี";
-            lblWindowsTitle.Location = new Point(14, 12);
-            lblWindowsTitle.Size = new Size(440, 22);
-            lblWindowsTitle.Font = new Font("Leelawadee UI", 10.5f, FontStyle.Bold);
+            lblWindowsTitle.Location = new Point(14, 10);
+            lblWindowsTitle.Size = new Size(440, 20);
+            lblWindowsTitle.Font = new Font("Leelawadee UI", 10f, FontStyle.Bold);
             lblWindowsTitle.ForeColor = DarkTheme.Text;
             cardWindows.Controls.Add(lblWindowsTitle);
 
             lblArrangeCols = new Label();
             lblArrangeCols.Text = "คอลัมน์:";
-            lblArrangeCols.Location = new Point(14, 50);
+            lblArrangeCols.Location = new Point(14, 42);
             lblArrangeCols.AutoSize = true;
             lblArrangeCols.ForeColor = DarkTheme.Muted;
             cardWindows.Controls.Add(lblArrangeCols);
 
             cmbArrangeCols = new DarkComboBox();
-            cmbArrangeCols.Location = new Point(74, 46);
+            cmbArrangeCols.Location = new Point(74, 38);
             cmbArrangeCols.Size = new Size(156, 28);
             cmbArrangeCols.Items.Add("อัตโนมัติ (Auto)");
             cmbArrangeCols.Items.Add("2 คอลัมน์");
@@ -1438,13 +1529,13 @@ namespace RobloxMulti
 
             lblArrangeMonitor = new Label();
             lblArrangeMonitor.Text = "จอภาพ:";
-            lblArrangeMonitor.Location = new Point(246, 50);
+            lblArrangeMonitor.Location = new Point(246, 42);
             lblArrangeMonitor.AutoSize = true;
             lblArrangeMonitor.ForeColor = DarkTheme.Muted;
             cardWindows.Controls.Add(lblArrangeMonitor);
 
             cmbArrangeMonitor = new DarkComboBox();
-            cmbArrangeMonitor.Location = new Point(300, 46);
+            cmbArrangeMonitor.Location = new Point(300, 38);
             cmbArrangeMonitor.Size = new Size(250, 28);
             RefreshMonitorList(true);
             cmbArrangeMonitor.SelectedIndexChanged += delegate
@@ -1459,7 +1550,7 @@ namespace RobloxMulti
 
             chkRenameWindows = new CheckBox();
             chkRenameWindows.Text = "ตั้งชื่อหน้าต่างตามบัญชี (เช่น Roblox — DisplayName (@user))";
-            chkRenameWindows.Location = new Point(14, 86);
+            chkRenameWindows.Location = new Point(14, 74);
             chkRenameWindows.AutoSize = true;
             chkRenameWindows.BackColor = DarkTheme.CardBg;
             chkRenameWindows.ForeColor = DarkTheme.Text;
@@ -1484,7 +1575,7 @@ namespace RobloxMulti
 
             chkAutoArrange = new CheckBox();
             chkAutoArrange.Text = "จัดเรียงอัตโนมัติหลังเปิดครบ (เมื่อคิวเปิดเกมเสร็จสิ้น)";
-            chkAutoArrange.Location = new Point(14, 116);
+            chkAutoArrange.Location = new Point(14, 100);
             chkAutoArrange.AutoSize = true;
             chkAutoArrange.BackColor = DarkTheme.CardBg;
             chkAutoArrange.ForeColor = DarkTheme.Text;
@@ -1501,9 +1592,9 @@ namespace RobloxMulti
             btnArrangeGrid = new DarkButton();
             btnArrangeGrid.Kind = DarkButtonKind.Primary;
             btnArrangeGrid.Text = "จัดเรียงหน้าต่าง (Grid)";
-            btnArrangeGrid.Location = new Point(14, 150);
-            btnArrangeGrid.Size = new Size(244, 34);
-            btnArrangeGrid.Font = new Font("Leelawadee UI", 9.6f, FontStyle.Bold);
+            btnArrangeGrid.Location = new Point(14, 128);
+            btnArrangeGrid.Size = new Size(244, 32);
+            btnArrangeGrid.Font = new Font("Leelawadee UI", 9.4f, FontStyle.Bold);
             btnArrangeGrid.Click += delegate { OnArrangeGridClick(); };
             tip.SetToolTip(btnArrangeGrid, "จัดเรียงหน้าต่าง Roblox ทุกหน้าต่างเป็นตารางบนจอภาพที่เลือก (ไม่แย่งโฟกัส)");
             cardWindows.Controls.Add(btnArrangeGrid);
@@ -1511,43 +1602,44 @@ namespace RobloxMulti
             btnArrangeCascade = new DarkButton();
             btnArrangeCascade.Kind = DarkButtonKind.Secondary;
             btnArrangeCascade.Text = "เรียงซ้อน (Cascade)";
-            btnArrangeCascade.Location = new Point(266, 150);
-            btnArrangeCascade.Size = new Size(140, 34);
+            btnArrangeCascade.Location = new Point(266, 128);
+            btnArrangeCascade.Size = new Size(140, 32);
             btnArrangeCascade.Click += delegate { OnArrangeCascadeClick(); };
             cardWindows.Controls.Add(btnArrangeCascade);
 
             btnRestoreAll = new DarkButton();
             btnRestoreAll.Kind = DarkButtonKind.Secondary;
             btnRestoreAll.Text = "กู้คืนทั้งหมด";
-            btnRestoreAll.Location = new Point(414, 150);
-            btnRestoreAll.Size = new Size(136, 34);
+            btnRestoreAll.Location = new Point(414, 128);
+            btnRestoreAll.Size = new Size(136, 32);
             btnRestoreAll.Click += delegate { OnRestoreAllWindowsClick(); };
             cardWindows.Controls.Add(btnRestoreAll);
 
             lblWindowsStatus = new Label();
-            lblWindowsStatus.Location = new Point(14, 192);
-            lblWindowsStatus.Size = new Size(536, 36);
-            lblWindowsStatus.Font = new Font("Leelawadee UI", 8.8f);
+            lblWindowsStatus.Location = new Point(14, 166);
+            lblWindowsStatus.Size = new Size(536, 30);
+            lblWindowsStatus.Font = new Font("Leelawadee UI", 8.5f);
             lblWindowsStatus.ForeColor = DarkTheme.Muted;
             lblWindowsStatus.Text = "พร้อมจัดเรียงหน้าต่าง Roblox — สามารถเรียกใช้งานได้จากปุ่มด้านบนหรือเมนูคลิกขวาในถาดระบบ";
             cardWindows.Controls.Add(lblWindowsStatus);
 
+            // Card 2: App Settings, Freeze Detector, Webhooks & Updater (y = 212..456, height = 244)
             cardAppSettings = new DarkCard();
-            cardAppSettings.Location = new Point(0, 248);
-            cardAppSettings.Size = new Size(564, 208);
+            cardAppSettings.Location = new Point(0, 212);
+            cardAppSettings.Size = new Size(564, 244);
             pageWindowSettings.Controls.Add(cardAppSettings);
 
             lblAppSettingsTitle = new Label();
-            lblAppSettingsTitle.Text = "ตั้งค่าโปรแกรม, การเริ่มต้น & อัปเดตเวอร์ชัน";
+            lblAppSettingsTitle.Text = "ตั้งค่าโปรแกรม, กันเกมค้าง, แจ้งเตือน & อัปเดต";
             lblAppSettingsTitle.Location = new Point(14, 10);
-            lblAppSettingsTitle.Size = new Size(420, 22);
-            lblAppSettingsTitle.Font = new Font("Leelawadee UI", 10.5f, FontStyle.Bold);
+            lblAppSettingsTitle.Size = new Size(480, 20);
+            lblAppSettingsTitle.Font = new Font("Leelawadee UI", 10f, FontStyle.Bold);
             lblAppSettingsTitle.ForeColor = DarkTheme.Text;
             cardAppSettings.Controls.Add(lblAppSettingsTitle);
 
             chkStartWithWindows = new CheckBox();
             chkStartWithWindows.Text = "เปิดพร้อม Windows (รันอัตโนมัติแบบซ่อนในถาดระบบ)";
-            chkStartWithWindows.Location = new Point(14, 40);
+            chkStartWithWindows.Location = new Point(14, 36);
             chkStartWithWindows.AutoSize = true;
             chkStartWithWindows.BackColor = DarkTheme.CardBg;
             chkStartWithWindows.ForeColor = DarkTheme.Text;
@@ -1573,7 +1665,7 @@ namespace RobloxMulti
 
             chkStartMinimizedToTray = new CheckBox();
             chkStartMinimizedToTray.Text = "เริ่มแบบซ่อนในถาดระบบ (Start Minimized to Tray)";
-            chkStartMinimizedToTray.Location = new Point(14, 68);
+            chkStartMinimizedToTray.Location = new Point(14, 60);
             chkStartMinimizedToTray.AutoSize = true;
             chkStartMinimizedToTray.BackColor = DarkTheme.CardBg;
             chkStartMinimizedToTray.ForeColor = DarkTheme.Text;
@@ -1586,32 +1678,105 @@ namespace RobloxMulti
             };
             cardAppSettings.Controls.Add(chkStartMinimizedToTray);
 
+            // Freeze Detector row (y = 85..113)
+            chkFreezeDetect = new CheckBox();
+            chkFreezeDetect.Text = "ตรวจจับเกมค้าง (Not Responding) แล้วเข้าใหม่";
+            chkFreezeDetect.Location = new Point(14, 88);
+            chkFreezeDetect.AutoSize = false;
+            chkFreezeDetect.Size = new Size(358, 22);
+            chkFreezeDetect.BackColor = DarkTheme.CardBg;
+            chkFreezeDetect.ForeColor = DarkTheme.Text;
+            chkFreezeDetect.Checked = true;
+            chkFreezeDetect.CheckedChanged += delegate
+            {
+                bool en = chkFreezeDetect.Checked;
+                freezeDetector.Enabled = en;
+                if (cmbFreezeThreshold != null) cmbFreezeThreshold.Enabled = en;
+                if (!loadingSettings)
+                {
+                    AppSettings.Current.FreezeDetectEnabled = en;
+                    AppSettings.SaveSoon();
+                }
+            };
+            tip.SetToolTip(chkFreezeDetect, "หากหน้าต่าง Roblox ที่เปิดจากโปรแกรมค้างต่อเนื่องเกินเวลาที่กำหนด จะปิดและ Rejoin ให้เฉพาะจอนั้นอัตโนมัติ");
+            cardAppSettings.Controls.Add(chkFreezeDetect);
+
+            lblFreezeThreshold = new Label();
+            lblFreezeThreshold.Text = "ค้างเกิน:";
+            lblFreezeThreshold.Location = new Point(380, 90);
+            lblFreezeThreshold.Size = new Size(56, 20);
+            lblFreezeThreshold.ForeColor = DarkTheme.Muted;
+            cardAppSettings.Controls.Add(lblFreezeThreshold);
+
+            cmbFreezeThreshold = new DarkComboBox();
+            cmbFreezeThreshold.Location = new Point(442, 85);
+            cmbFreezeThreshold.Size = new Size(108, 28);
+            for (int i = 0; i < FreezeThresholdChoices.Length; i++)
+                cmbFreezeThreshold.Items.Add(FreezeThresholdChoices[i] + " วิ");
+            cmbFreezeThreshold.SelectedIndex = 1; // 45 วิ
+            cmbFreezeThreshold.SelectedIndexChanged += delegate
+            {
+                int idx = cmbFreezeThreshold.SelectedIndex;
+                if (idx >= 0 && idx < FreezeThresholdChoices.Length)
+                {
+                    int secs = FreezeThresholdChoices[idx];
+                    freezeDetector.HungThresholdSeconds = secs;
+                    if (!loadingSettings)
+                    {
+                        AppSettings.Current.FreezeThresholdSeconds = secs;
+                        AppSettings.SaveSoon();
+                    }
+                }
+            };
+            tip.SetToolTip(cmbFreezeThreshold, "ระยะเวลาที่หน้าต่างค้างต่อเนื่องก่อนสั่งรีสตาร์ท (ช่วยหลีกเลี่ยงการเข้าใจผิดตอนโหลดแมพ)");
+            cardAppSettings.Controls.Add(cmbFreezeThreshold);
+
+            // Webhook Alerts row (y = 120..154)
+            btnWebhookSettings = new DarkButton();
+            btnWebhookSettings.Kind = DarkButtonKind.Secondary;
+            btnWebhookSettings.Text = "แจ้งเตือน Discord / Telegram";
+            btnWebhookSettings.Location = new Point(14, 121);
+            btnWebhookSettings.Size = new Size(206, 32);
+            btnWebhookSettings.Font = new Font("Leelawadee UI", 9f, FontStyle.Bold);
+            btnWebhookSettings.Click += delegate { OnWebhookSettingsClick(); };
+            tip.SetToolTip(btnWebhookSettings, "ตั้งค่าแจ้งเตือนเข้า Discord / Telegram เมื่อหลุด เกมค้าง เข้าใหม่ Cookie หมดอายุ หรือสรุปรายชั่วโมง (เข้ารหัส DPAPI)");
+            cardAppSettings.Controls.Add(btnWebhookSettings);
+
+            lblWebhookStatus = new Label();
+            lblWebhookStatus.Location = new Point(230, 120);
+            lblWebhookStatus.Size = new Size(320, 34);
+            lblWebhookStatus.Font = new Font("Leelawadee UI", 8.4f);
+            lblWebhookStatus.ForeColor = DarkTheme.Muted;
+            lblWebhookStatus.Text = "ปิดการแจ้งเตือน (ยังไม่ได้ตั้งค่า)\nกดปุ่มเพื่อตั้งค่า Discord / Telegram Webhook";
+            cardAppSettings.Controls.Add(lblWebhookStatus);
+
+            // Auto-updater row (y = 160..194)
             btnCheckUpdate = new DarkButton();
             btnCheckUpdate.Kind = DarkButtonKind.Secondary;
             btnCheckUpdate.Text = "อัปเดตเป็นเวอร์ชันล่าสุด";
-            btnCheckUpdate.Location = new Point(14, 98);
-            btnCheckUpdate.Size = new Size(206, 34);
-            btnCheckUpdate.Font = new Font("Leelawadee UI", 9.2f, FontStyle.Bold);
+            btnCheckUpdate.Location = new Point(14, 161);
+            btnCheckUpdate.Size = new Size(206, 32);
+            btnCheckUpdate.Font = new Font("Leelawadee UI", 9f, FontStyle.Bold);
             btnCheckUpdate.Click += delegate { OnCheckUpdateClick(); };
             tip.SetToolTip(btnCheckUpdate, "เช็กเวอร์ชันล่าสุดจาก GitHub และอัปเดตโปรแกรม (หรือโฟลเดอร์โปรเจกต์) อัตโนมัติ");
             cardAppSettings.Controls.Add(btnCheckUpdate);
 
             lblUpdateStatus = new Label();
-            lblUpdateStatus.Location = new Point(230, 98);
-            lblUpdateStatus.Size = new Size(320, 36);
-            lblUpdateStatus.Font = new Font("Leelawadee UI", 8.6f);
+            lblUpdateStatus.Location = new Point(230, 160);
+            lblUpdateStatus.Size = new Size(320, 34);
+            lblUpdateStatus.Font = new Font("Leelawadee UI", 8.4f);
             lblUpdateStatus.ForeColor = DarkTheme.Muted;
             lblUpdateStatus.Text = "เวอร์ชันปัจจุบัน: " + AppUpdater.FormatVersion(AppUpdater.GetCurrentVersion()) + "\nกดปุ่มเพื่อตรวจสอบและอัปเดตจาก GitHub";
             cardAppSettings.Controls.Add(lblUpdateStatus);
 
+            // Footer note (y = 200..236)
             lblSettingsNote = new Label();
-            lblSettingsNote.Location = new Point(14, 140);
-            lblSettingsNote.Size = new Size(536, 58);
-            lblSettingsNote.Font = new Font("Leelawadee UI", 8.5f);
+            lblSettingsNote.Location = new Point(14, 200);
+            lblSettingsNote.Size = new Size(536, 36);
+            lblSettingsNote.Font = new Font("Leelawadee UI", 8.2f);
             lblSettingsNote.ForeColor = DarkTheme.Muted;
-            lblSettingsNote.Text = "การตั้งค่าทั้งหมดบันทึกอัตโนมัติที่ %LocalAppData%\\RobloxMulti\\settings.json (ไม่เก็บ Cookie)\n" +
-                                   "• เมื่อกดอัปเดต บัญชี/การตั้งค่า/Preset เดิมจะไม่หาย และหากเปิดจากโฟลเดอร์โปรเจกต์จะอัปเดตไฟล์ให้ครบทั้งชุด\n" +
-                                   "• รองรับอาร์กิวเมนต์ --tray สำหรับเปิดโปรแกรมแบบซ่อนในถาดระบบทันที";
+            lblSettingsNote.Text = "ตั้งค่าบันทึกอัตโนมัติใน settings.json (ไม่เก็บ Cookie/Webhook) • Webhook เข้ารหัส DPAPI แยกใน webhooks.dat\n" +
+                                   "• รองรับอาร์กิวเมนต์ --tray • เมื่อกดอัปเดต ข้อมูลบัญชี / Preset / Webhook เดิมจะไม่หาย";
             cardAppSettings.Controls.Add(lblSettingsNote);
         }
 
@@ -1883,8 +2048,8 @@ namespace RobloxMulti
 
         void OnEditAccountSecretsClick()
         {
-            int idx = lstAccounts.SelectedIndex;
-            if (idx < 0 || idx >= accounts.Count)
+            RobloxAccount selected = GetSelectedAccount();
+            if (selected == null)
             {
                 if (accounts.Count == 0)
                 {
@@ -1895,17 +2060,26 @@ namespace RobloxMulti
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
+            EditAccountSecrets(selected);
+        }
 
-            RobloxAccount current = accounts[idx];
-            using (AccountSecretsDialog dlg = new AccountSecretsDialog(current))
+        void EditAccountSecrets(RobloxAccount current)
+        {
+            if (current == null) return;
+            int realIdx = FindAccountIndex(current);
+            if (realIdx < 0 || realIdx >= accounts.Count) return;
+
+            using (AccountSecretsDialog dlg = new AccountSecretsDialog(accounts[realIdx]))
             {
                 if (dlg.ShowDialog(this) != DialogResult.OK || dlg.ResultAccount == null) return;
-                accounts[idx] = dlg.ResultAccount;
+                accounts[realIdx] = dlg.ResultAccount;
                 string err;
                 accountStore.Save(accounts, out err);
+                RefreshTagFilterOptions(null);
                 RefreshAccountsList();
                 UpdateCloudUiState();
                 ScheduleCloudAutoSync();
+                showingSelectedAccountNote = true;
                 lblLaunchStatus.Text = "บันทึกรหัสผ่าน/โน้ตของ " + dlg.ResultAccount.DisplayLabel() + " แล้ว";
                 lblLaunchStatus.ForeColor = DarkTheme.Success;
             }
@@ -1920,6 +2094,7 @@ namespace RobloxMulti
                 AccountStore.UpsertAccount(accounts, added);
                 string err;
                 accountStore.Save(accounts, out err);
+                RefreshTagFilterOptions(null);
                 RefreshAccountsList();
                 UpdateCloudUiState();
                 ScheduleCloudAutoSync();
@@ -2399,6 +2574,7 @@ namespace RobloxMulti
                 AppSettings.Save();
             }
 
+            RefreshTagFilterOptions(AppSettings.Current.LastAccountTagFilter);
             RefreshAccountsList();
             RefreshPresetsUi(null);
             UpdateLauncherUi();
@@ -3187,6 +3363,7 @@ namespace RobloxMulti
             launcher.Start();
             UpdateUi(true);
             timer.Start();
+            if (hourlySummaryTimer != null) hourlySummaryTimer.Start();
             StartSilentUpdateCheck();
             StartStartupCloudCheck();
         }
@@ -3546,9 +3723,17 @@ namespace RobloxMulti
                 cachedRobloxCount = CountRoblox();
                 cachedVisibleWindows = cachedRobloxCount > 0 ? AntiAfkEngine.FindRobloxWindows().Count : 0;
                 if (cachedRobloxCount > 0)
+                {
                     ApplyWindowTitlesIfEnabled();
-                else if (launcher != null)
-                    launcher.PrunePidMap(new int[0]);
+                    ScheduleMonitorProbe();
+                }
+                else
+                {
+                    if (launcher != null) launcher.PrunePidMap(new int[0]);
+                    freezeDetector.ClearAll();
+                    if (latestAccountMetrics.Count > 0)
+                        latestAccountMetrics = new Dictionary<long, AccountRuntimeMetrics>();
+                }
             }
             int count = cachedRobloxCount;
             int visible = cachedVisibleWindows;
@@ -3601,7 +3786,202 @@ namespace RobloxMulti
             UpdateLauncherUi();
             UpdateAfkUi();
             UpdateResourceUi();
+            if (refreshCount && currentPageIndex == 4) UpdateWebhookStatusUi();
             UpdateTrayTooltip(active, count);
+        }
+
+        // ---------------------------- Freeze Detector, Metrics & Webhooks (v1.7) ----------------------------
+        void ScheduleMonitorProbe()
+        {
+            RobloxLauncherEngine eng = launcher;
+            if (eng == null || IsDisposed) return;
+            if (Interlocked.CompareExchange(ref monitorProbeBusy, 1, 0) != 0) return;
+
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                try
+                {
+                    if (IsDisposed || launcher == null) return;
+                    DateTime nowUtc = DateTime.UtcNow;
+
+                    if (freezeDetector.Enabled)
+                    {
+                        List<KeyValuePair<int, IntPtr>> targets = InstanceWindowController.GetLauncherPidHwnds(eng);
+                        List<int> frozenPids = freezeDetector.CheckForFrozenPids(targets, nowUtc);
+                        if (frozenPids != null)
+                        {
+                            for (int i = 0; i < frozenPids.Count; i++)
+                            {
+                                string accLabel;
+                                eng.HandleFrozenPid(frozenPids[i], out accLabel);
+                            }
+                        }
+                    }
+
+                    Dictionary<long, AccountRuntimeMetrics> snap = eng.GetAllAccountMetricsSnapshot(freezeDetector);
+                    latestAccountMetrics = snap ?? new Dictionary<long, AccountRuntimeMetrics>();
+
+                    SafeUiInvoke(delegate
+                    {
+                        if (!IsDisposed) UpdateAccountRowBadges();
+                    });
+                }
+                catch { }
+                finally
+                {
+                    Interlocked.Exchange(ref monitorProbeBusy, 0);
+                }
+            });
+        }
+
+        void OnLauncherAlert(LauncherAlert alert)
+        {
+            WebhookNotifier wn = webhookNotifier;
+            if (alert == null || wn == null) return;
+            try
+            {
+                WebhookConfig cfg = wn.GetConfigSnapshot();
+                if (cfg == null || !cfg.Enabled || !cfg.IsConfigured()) return;
+
+                string label = !string.IsNullOrEmpty(alert.AccountLabel)
+                    ? alert.AccountLabel
+                    : ("ID " + alert.UserId);
+                string detail = alert.Detail ?? "";
+                if (alert.ErrorCode > 0 && detail.IndexOf(alert.ErrorCode.ToString(), StringComparison.Ordinal) < 0)
+                {
+                    detail = string.IsNullOrEmpty(detail)
+                        ? ("Error Code: " + alert.ErrorCode)
+                        : (detail + " (Error " + alert.ErrorCode + ")");
+                }
+
+                bool shouldSend = false;
+                AlertSeverity sev = AlertSeverity.Info;
+                string title = "";
+                string dedupeKey = "";
+
+                switch (alert.Kind)
+                {
+                    case LauncherAlertKind.Disconnected:
+                        shouldSend = cfg.NotifyDisconnect;
+                        sev = AlertSeverity.Warning;
+                        title = "บัญชีหลุดจากเกม: " + label;
+                        dedupeKey = "disconnect:" + alert.UserId + ":" + alert.ErrorCode;
+                        break;
+                    case LauncherAlertKind.RejoinSucceeded:
+                        shouldSend = cfg.NotifyRejoin;
+                        sev = AlertSeverity.Success;
+                        title = "เข้าเกมใหม่สำเร็จ (Auto-Rejoin): " + label;
+                        dedupeKey = "rejoin-ok:" + alert.UserId;
+                        break;
+                    case LauncherAlertKind.RejoinFailed:
+                        shouldSend = cfg.NotifyRejoin;
+                        sev = AlertSeverity.Error;
+                        title = "เข้าเกมใหม่ไม่สำเร็จ: " + label;
+                        dedupeKey = "rejoin-fail:" + alert.UserId;
+                        break;
+                    case LauncherAlertKind.FrozenRestarted:
+                        shouldSend = cfg.NotifyFreeze;
+                        sev = AlertSeverity.Warning;
+                        title = "ตรวจพบเกมค้าง & รีสตาร์ทอัตโนมัติ: " + label;
+                        dedupeKey = "freeze:" + alert.UserId;
+                        break;
+                    case LauncherAlertKind.CookieExpired:
+                        shouldSend = cfg.NotifyCookieExpired;
+                        sev = AlertSeverity.Error;
+                        title = "Cookie หมดอายุ / ต้องยืนยันใหม่: " + label;
+                        dedupeKey = "cookie:" + alert.UserId;
+                        break;
+                    case LauncherAlertKind.StoppedNoPermission:
+                        shouldSend = cfg.NotifyDisconnect;
+                        sev = AlertSeverity.Error;
+                        title = "หยุด Auto-Rejoin: " + label;
+                        dedupeKey = "stopped:" + alert.UserId + ":" + alert.ErrorCode;
+                        break;
+                }
+
+                if (!shouldSend) return;
+                wn.NotifyEvent(dedupeKey, sev, title, detail, "RobloxMulti v1.7.0");
+
+                SafeUiInvoke(delegate
+                {
+                    if (!IsDisposed && currentPageIndex == 4) UpdateWebhookStatusUi();
+                });
+            }
+            catch { }
+        }
+
+        void OnHourlySummaryTick()
+        {
+            WebhookNotifier wn = webhookNotifier;
+            if (wn == null || IsDisposed) return;
+            try
+            {
+                WebhookConfig cfg = wn.GetConfigSnapshot();
+                if (cfg == null || !cfg.Enabled || !cfg.HourlySummary || !cfg.IsConfigured()) return;
+
+                double totalRamMb = 0;
+                int activeWins = cachedRobloxCount;
+                if (resourceSaver != null && resourceSaver.Snapshot != null)
+                {
+                    totalRamMb = resourceSaver.Snapshot.TotalWorkingSetBytes / (1024.0 * 1024.0);
+                    if (resourceSaver.Snapshot.ProcessCount > 0)
+                        activeWins = resourceSaver.Snapshot.ProcessCount;
+                }
+
+                wn.NotifyHourlySummary(
+                    activeWins,
+                    totalRamMb,
+                    accounts != null ? accounts.Count : 0,
+                    antiAfk != null && antiAfk.Enabled,
+                    resourceSaver != null && resourceSaver.Enabled);
+            }
+            catch { }
+        }
+
+        void OnWebhookSettingsClick()
+        {
+            if (webhookNotifier == null) return;
+            using (WebhookSettingsDialog dlg = new WebhookSettingsDialog(webhookNotifier.GetConfigSnapshot(), webhookNotifier))
+            {
+                if (dlg.ShowDialog(this) != DialogResult.OK || dlg.ResultConfig == null) return;
+                string saveErr;
+                if (!WebhookConfigStore.Save(dlg.ResultConfig, out saveErr))
+                {
+                    ShowMessage(saveErr ?? "บันทึกการตั้งค่าแจ้งเตือน Webhook ไม่สำเร็จ",
+                        MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+                webhookNotifier.UpdateConfig(dlg.ResultConfig);
+                UpdateWebhookStatusUi();
+            }
+        }
+
+        void UpdateWebhookStatusUi()
+        {
+            if (lblWebhookStatus == null || webhookNotifier == null) return;
+            WebhookConfig cfg = webhookNotifier.GetConfigSnapshot();
+            string last = webhookNotifier.LastStatus;
+            if (cfg == null || !cfg.Enabled)
+            {
+                lblWebhookStatus.ForeColor = DarkTheme.Muted;
+                string channels = (cfg != null && cfg.IsConfigured())
+                    ? ("ตั้งค่าไว้แล้ว: " + cfg.GetConfiguredChannelsSummary())
+                    : "ยังไม่ได้ตั้งค่า";
+                lblWebhookStatus.Text = "ปิดการแจ้งเตือน (" + channels + ")\nกดปุ่มเพื่อตั้งค่า Discord / Telegram Webhook";
+            }
+            else if (!cfg.IsConfigured())
+            {
+                lblWebhookStatus.ForeColor = DarkTheme.Warning;
+                lblWebhookStatus.Text = "เปิดอยู่แต่ยังไม่ได้ใส่ Webhook URL / Bot Token\nกดปุ่มเพื่อตั้งค่าช่องทางแจ้งเตือน";
+            }
+            else
+            {
+                lblWebhookStatus.ForeColor = DarkTheme.Success;
+                string line2 = !string.IsNullOrEmpty(last)
+                    ? last
+                    : (cfg.HourlySummary ? "พร้อมส่งแจ้งเตือน + สรุปรายชั่วโมง" : "พร้อมส่งแจ้งเตือนแบบเรียลไทม์");
+                lblWebhookStatus.Text = "เปิดใช้งาน: " + cfg.GetConfiguredChannelsSummary() + "\n" + line2;
+            }
         }
 
         // ---------------------------- Accounts & Launcher UI ----------------------------
@@ -3684,6 +4064,89 @@ namespace RobloxMulti
             AppSettings.SaveSoon();
         }
 
+        RobloxAccount GetSelectedAccount()
+        {
+            if (lstAccounts == null) return null;
+            AccountRowItem row = lstAccounts.SelectedItem as AccountRowItem;
+            return row != null ? row.Account : null;
+        }
+
+        int FindAccountIndex(RobloxAccount target)
+        {
+            if (target == null) return -1;
+            for (int i = 0; i < accounts.Count; i++)
+            {
+                if (object.ReferenceEquals(accounts[i], target)) return i;
+            }
+            for (int i = 0; i < accounts.Count; i++)
+            {
+                RobloxAccount a = accounts[i];
+                if (a == null) continue;
+                if (target.UserId > 0 && a.UserId == target.UserId) return i;
+                if (target.UserId <= 0 && a.UserId <= 0 &&
+                    !string.IsNullOrEmpty(target.Username) &&
+                    string.Equals(a.Username, target.Username, StringComparison.OrdinalIgnoreCase))
+                {
+                    return i;
+                }
+            }
+            return -1;
+        }
+
+        string GetCurrentSearchText()
+        {
+            return txtAccountSearch != null ? (txtAccountSearch.Text ?? "") : "";
+        }
+
+        string GetCurrentTagFilterOption()
+        {
+            if (cmbAccountTagFilter == null || cmbAccountTagFilter.SelectedItem == null)
+                return AccountFilterHelper.AllTagsOption;
+            string s = Convert.ToString(cmbAccountTagFilter.SelectedItem);
+            return string.IsNullOrEmpty(s) ? AccountFilterHelper.AllTagsOption : s;
+        }
+
+        void RefreshTagFilterOptions(string desiredOption)
+        {
+            if (cmbAccountTagFilter == null) return;
+            string target = desiredOption;
+            if (target == null) target = GetCurrentTagFilterOption();
+            if (string.IsNullOrEmpty(target)) target = AccountFilterHelper.AllTagsOption;
+
+            List<string> opts = AccountFilterHelper.GetTagOptions(accounts);
+            refreshingTagFilter = true;
+            try
+            {
+                cmbAccountTagFilter.Items.Clear();
+                int selIdx = 0;
+                for (int i = 0; i < opts.Count; i++)
+                {
+                    cmbAccountTagFilter.Items.Add(opts[i]);
+                    if (string.Equals(opts[i], target, StringComparison.OrdinalIgnoreCase))
+                        selIdx = i;
+                }
+                if (cmbAccountTagFilter.Items.Count > 0)
+                    cmbAccountTagFilter.SelectedIndex = selIdx;
+            }
+            finally
+            {
+                refreshingTagFilter = false;
+            }
+        }
+
+        void OnAccountTagFilterChanged()
+        {
+            if (refreshingTagFilter) return;
+            RefreshAccountsList();
+            if (!loadingSettings)
+            {
+                string opt = GetCurrentTagFilterOption();
+                AppSettings.Current.LastAccountTagFilter =
+                    string.Equals(opt, AccountFilterHelper.AllTagsOption, StringComparison.Ordinal) ? "" : opt;
+                AppSettings.SaveSoon();
+            }
+        }
+
         void LoadSavedAccounts()
         {
             string err;
@@ -3696,80 +4159,137 @@ namespace RobloxMulti
                     accounts[i].Checked = s.SelectedAccountIds.Contains(accounts[i].UserId);
                 }
             }
+            RefreshTagFilterOptions(s.LastAccountTagFilter);
             RefreshAccountsList();
             if (!string.IsNullOrEmpty(err))
                 lblLaunchStatus.Text = err;
             else if (accounts.Count > 0)
-                lblLaunchStatus.Text = "โหลดบัญชีที่บันทึกไว้ " + accounts.Count + " บัญชี (เข้ารหัส DPAPI)";
+                lblLaunchStatus.Text = "โหลดบัญชีที่บันทึกไว้ " + accounts.Count + " บัญชี (คลิกขวาที่แถวบัญชีเพื่อคุมรายจอ)";
+        }
+
+        void PopulateAccountRowDisplay(AccountRowItem row, Dictionary<long, AccountRuntimeMetrics> metricsSnap)
+        {
+            if (row == null || row.Account == null) return;
+            string txt;
+            int kind;
+            string meta = "";
+
+            if (!row.Account.HasCookie())
+            {
+                txt = "เฉพาะรหัสผ่าน";
+                kind = 2;
+            }
+            else if (launcher != null)
+            {
+                launcher.GetAccountBadge(row.Account.UserId, out txt, out kind);
+                AccountRuntimeMetrics m;
+                if (metricsSnap != null && row.Account.UserId > 0 &&
+                    metricsSnap.TryGetValue(row.Account.UserId, out m) && m != null && m.IsRunning)
+                {
+                    string ramStr = m.RamMB > 0.5 ? (Math.Round(m.RamMB).ToString("N0") + " MB") : "";
+                    string upStr = AccountRuntimeMetrics.FormatUptime(m.Uptime);
+                    meta = !string.IsNullOrEmpty(ramStr) ? (ramStr + " • " + upStr) : upStr;
+
+                    if (m.IsHung && m.HungSeconds >= 5)
+                    {
+                        txt = "ค้าง " + m.HungSeconds + " วิ";
+                        kind = m.HungSeconds >= Math.Max(10, freezeDetector.HungThresholdSeconds / 2) ? 3 : 2;
+                    }
+                }
+            }
+            else
+            {
+                txt = "พร้อมเปิด";
+                kind = 0;
+            }
+
+            row.BadgeText = txt;
+            row.BadgeKind = kind;
+            row.MetaText = meta;
         }
 
         void RefreshAccountsList()
         {
-            int prevSel = lstAccounts.SelectedIndex;
+            RobloxAccount prevSelected = GetSelectedAccount();
+            string search = GetCurrentSearchText();
+            string tagOpt = GetCurrentTagFilterOption();
+            List<RobloxAccount> visibleAccounts = AccountFilterHelper.Filter(accounts, search, tagOpt);
+            Dictionary<long, AccountRuntimeMetrics> metricsSnap = latestAccountMetrics;
+
             lstAccounts.BeginUpdate();
             try
             {
                 lstAccounts.Items.Clear();
-                foreach (RobloxAccount acc in accounts)
+                int restoreIndex = -1;
+                for (int i = 0; i < visibleAccounts.Count; i++)
                 {
+                    RobloxAccount acc = visibleAccounts[i];
                     AccountRowItem row = new AccountRowItem();
                     row.Account = acc;
-                    if (!acc.HasCookie())
-                    {
-                        row.BadgeText = "เฉพาะรหัสผ่าน";
-                        row.BadgeKind = 2;
-                    }
-                    else if (launcher != null)
-                        launcher.GetAccountBadge(acc.UserId, out row.BadgeText, out row.BadgeKind);
-                    else
-                    {
-                        row.BadgeText = "พร้อมเปิด";
-                        row.BadgeKind = 0;
-                    }
+                    PopulateAccountRowDisplay(row, metricsSnap);
                     lstAccounts.Items.Add(row);
+
+                    if (prevSelected != null && restoreIndex < 0)
+                    {
+                        if (object.ReferenceEquals(acc, prevSelected) ||
+                            (prevSelected.UserId > 0 && acc.UserId == prevSelected.UserId) ||
+                            (prevSelected.UserId <= 0 && acc.UserId <= 0 &&
+                             !string.IsNullOrEmpty(prevSelected.Username) &&
+                             string.Equals(acc.Username, prevSelected.Username, StringComparison.OrdinalIgnoreCase)))
+                        {
+                            restoreIndex = i;
+                        }
+                    }
                 }
-                if (prevSel >= 0 && prevSel < lstAccounts.Items.Count)
-                    lstAccounts.SelectedIndex = prevSel;
+                if (restoreIndex >= 0 && restoreIndex < lstAccounts.Items.Count)
+                    lstAccounts.SelectedIndex = restoreIndex;
             }
             finally
             {
                 lstAccounts.EndUpdate();
             }
+
+            if (lblAccountsTitle != null)
+            {
+                bool filtered = !string.IsNullOrEmpty((search ?? "").Trim()) ||
+                                (!string.IsNullOrEmpty(tagOpt) &&
+                                 !string.Equals(tagOpt, AccountFilterHelper.AllTagsOption, StringComparison.Ordinal));
+                if (accounts.Count == 0)
+                    lblAccountsTitle.Text = "บัญชี Roblox (เข้ารหัส DPAPI / Cloud)";
+                else if (filtered)
+                    lblAccountsTitle.Text = "บัญชี Roblox (แสดง " + visibleAccounts.Count + "/" + accounts.Count + ")";
+                else
+                    lblAccountsTitle.Text = "บัญชี Roblox (" + accounts.Count + " บัญชี • คลิกขวาคุมจอ)";
+            }
         }
 
         void UpdateAccountRowBadges()
         {
-            if (launcher == null || lstAccounts.Items.Count != accounts.Count) return;
+            if (launcher == null || lstAccounts == null || lstAccounts.Items.Count == 0) return;
+            Dictionary<long, AccountRuntimeMetrics> metricsSnap = latestAccountMetrics;
             bool changed = false;
             for (int i = 0; i < lstAccounts.Items.Count; i++)
             {
                 AccountRowItem row = lstAccounts.Items[i] as AccountRowItem;
                 if (row == null || row.Account == null) continue;
-                string txt;
-                int kind;
-                if (!row.Account.HasCookie())
-                {
-                    txt = "เฉพาะรหัสผ่าน";
-                    kind = 2;
-                }
-                else
-                {
-                    launcher.GetAccountBadge(row.Account.UserId, out txt, out kind);
-                }
-                if (row.BadgeText != txt || row.BadgeKind != kind)
-                {
-                    row.BadgeText = txt;
-                    row.BadgeKind = kind;
+                string prevTxt = row.BadgeText;
+                int prevKind = row.BadgeKind;
+                string prevMeta = row.MetaText;
+
+                PopulateAccountRowDisplay(row, metricsSnap);
+
+                if (row.BadgeText != prevTxt || row.BadgeKind != prevKind || row.MetaText != prevMeta)
                     changed = true;
-                }
             }
             if (changed) lstAccounts.Invalidate();
         }
 
         void OnAccountRowToggled(int index)
         {
-            if (index < 0 || index >= accounts.Count) return;
-            accounts[index].Checked = !accounts[index].Checked;
+            if (lstAccounts == null || index < 0 || index >= lstAccounts.Items.Count) return;
+            AccountRowItem row = lstAccounts.Items[index] as AccountRowItem;
+            if (row == null || row.Account == null) return;
+            row.Account.Checked = !row.Account.Checked;
             string err;
             accountStore.Save(accounts, out err);
             SaveSelectedAccountIds();
@@ -3779,11 +4299,225 @@ namespace RobloxMulti
         void SetAllAccountsChecked(bool value)
         {
             if (accounts.Count == 0) return;
-            foreach (RobloxAccount acc in accounts) acc.Checked = value;
+            int matched = AccountFilterHelper.SetCheckedByFilter(
+                accounts, GetCurrentSearchText(), GetCurrentTagFilterOption(), value);
+            if (matched == 0) return;
             string err;
             accountStore.Save(accounts, out err);
             SaveSelectedAccountIds();
             lstAccounts.Invalidate();
+        }
+
+        void OnBulkImportClick()
+        {
+            string initTag = GetCurrentTagFilterOption();
+            if (string.Equals(initTag, AccountFilterHelper.AllTagsOption, StringComparison.Ordinal) ||
+                string.Equals(initTag, AccountFilterHelper.UntaggedOption, StringComparison.Ordinal))
+            {
+                initTag = "";
+            }
+
+            using (BulkImportDialog dlg = new BulkImportDialog(initTag))
+            {
+                if (dlg.ShowDialog(this) != DialogResult.OK || dlg.Result == null) return;
+                BulkImportResult res = dlg.Result;
+                if (res.AddedAccounts != null && res.AddedAccounts.Count > 0)
+                {
+                    for (int i = 0; i < res.AddedAccounts.Count; i++)
+                    {
+                        AccountStore.UpsertAccount(accounts, res.AddedAccounts[i]);
+                    }
+                    string saveErr;
+                    accountStore.Save(accounts, out saveErr);
+                    SaveSelectedAccountIds();
+                    RefreshTagFilterOptions(null);
+                    RefreshAccountsList();
+                    UpdateCloudUiState();
+                    ScheduleCloudAutoSync();
+                }
+
+                showingSelectedAccountNote = true;
+                lblLaunchStatus.ForeColor = (res.AddedAccounts != null && res.AddedAccounts.Count > 0)
+                    ? DarkTheme.Success : DarkTheme.Muted;
+                lblLaunchStatus.Text = res.FormatSummary();
+            }
+        }
+
+        bool IsAccountRunning(RobloxAccount acc)
+        {
+            if (acc == null || acc.UserId <= 0 || launcher == null) return false;
+            int pid;
+            DateTime lt;
+            LaunchTargetSpec spec;
+            return launcher.TryGetAccountRuntime(acc.UserId, out pid, out lt, out spec) && pid > 0;
+        }
+
+        void OnContextFocusAccount(RobloxAccount acc)
+        {
+            if (acc == null || acc.UserId <= 0 || launcher == null) return;
+            int pid;
+            DateTime lt;
+            LaunchTargetSpec spec;
+            if (!launcher.TryGetAccountRuntime(acc.UserId, out pid, out lt, out spec) || pid <= 0)
+            {
+                showingSelectedAccountNote = true;
+                lblLaunchStatus.ForeColor = DarkTheme.Warning;
+                lblLaunchStatus.Text = "ไม่พบหน้าต่างที่กำลังเปิดอยู่ของ " + acc.DisplayLabel();
+                return;
+            }
+            bool ok = InstanceWindowController.FocusPid(pid);
+            showingSelectedAccountNote = true;
+            lblLaunchStatus.ForeColor = ok ? DarkTheme.Success : DarkTheme.Warning;
+            lblLaunchStatus.Text = ok
+                ? ("โฟกัสหน้าต่างของ " + acc.DisplayLabel() + " (PID " + pid + ") แล้ว")
+                : ("ไม่พบหน้าต่างที่แสดงผลของ " + acc.DisplayLabel() + " (PID " + pid + ")");
+        }
+
+        void OnContextKillAccount(RobloxAccount acc)
+        {
+            RobloxLauncherEngine eng = launcher;
+            if (acc == null || acc.UserId <= 0 || eng == null) return;
+            long userId = acc.UserId;
+            string label = acc.DisplayLabel();
+            showingSelectedAccountNote = true;
+            lblLaunchStatus.ForeColor = DarkTheme.Muted;
+            lblLaunchStatus.Text = "กำลังปิดเฉพาะหน้าต่างของ " + label + "...";
+
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                string msg;
+                bool ok = eng.KillAccountSession(userId, out msg);
+                SafeUiInvoke(delegate
+                {
+                    if (IsDisposed) return;
+                    showingSelectedAccountNote = true;
+                    lblLaunchStatus.ForeColor = ok ? DarkTheme.Success : DarkTheme.Warning;
+                    lblLaunchStatus.Text = !string.IsNullOrEmpty(msg)
+                        ? msg
+                        : (ok ? ("ปิดหน้าต่างของ " + label + " แล้ว") : ("ปิดหน้าต่างของ " + label + " ไม่สำเร็จ"));
+                    UpdateUi(true);
+                });
+            });
+        }
+
+        void OnContextRejoinAccount(RobloxAccount acc)
+        {
+            RobloxLauncherEngine eng = launcher;
+            if (acc == null || eng == null) return;
+            if (!acc.HasCookie())
+            {
+                ShowMessage("บัญชี \"" + acc.DisplayLabel() + "\" ยังไม่มี Cookie ไม่สามารถเปิด/Rejoin ได้",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            LaunchTargetSpec fallbackSpec = null;
+            string rawServer = (txtServerInput.Text ?? "").Trim();
+            if (!string.IsNullOrEmpty(rawServer))
+            {
+                string parseErr;
+                RobloxServerResolver.ParseTargetInput(rbVip.Checked, rawServer, txtJobId.Text, out fallbackSpec, out parseErr);
+            }
+
+            string label = acc.DisplayLabel();
+            showingSelectedAccountNote = true;
+            lblLaunchStatus.ForeColor = DarkTheme.Accent;
+            lblLaunchStatus.Text = "กำลัง Rejoin เฉพาะบัญชี " + label + "...";
+
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                string msg;
+                bool ok = eng.RejoinAccountNow(acc.UserId, acc, fallbackSpec, out msg);
+                SafeUiInvoke(delegate
+                {
+                    if (IsDisposed) return;
+                    showingSelectedAccountNote = true;
+                    lblLaunchStatus.ForeColor = ok ? DarkTheme.Success : DarkTheme.Danger;
+                    lblLaunchStatus.Text = !string.IsNullOrEmpty(msg)
+                        ? msg
+                        : (ok ? ("เข้าคิว Rejoin " + label + " แล้ว") : ("Rejoin " + label + " ไม่สำเร็จ"));
+                    if (!ok && !string.IsNullOrEmpty(msg))
+                        ShowMessage(msg, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    UpdateUi(true);
+                });
+            });
+        }
+
+        void OnContextSetAccountTag(RobloxAccount acc, string newTag)
+        {
+            if (acc == null) return;
+            string cleanTag = (newTag ?? "").Trim();
+            acc.Tag = cleanTag;
+            string err;
+            accountStore.Save(accounts, out err);
+            RefreshTagFilterOptions(null);
+            RefreshAccountsList();
+            UpdateCloudUiState();
+            ScheduleCloudAutoSync();
+            showingSelectedAccountNote = true;
+            lblLaunchStatus.ForeColor = DarkTheme.Success;
+            lblLaunchStatus.Text = string.IsNullOrEmpty(cleanTag)
+                ? ("ล้างกลุ่มของ " + acc.DisplayLabel() + " แล้ว")
+                : ("ตั้งกลุ่ม [" + cleanTag + "] ให้ " + acc.DisplayLabel() + " แล้ว");
+        }
+
+        void OnContextValidateSingleAccount(RobloxAccount acc)
+        {
+            if (acc == null || !acc.HasCookie())
+            {
+                ShowMessage("บัญชีนี้ยังไม่มี Cookie ให้ตรวจสอบ", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            string label = acc.DisplayLabel();
+            showingSelectedAccountNote = true;
+            lblLaunchStatus.ForeColor = DarkTheme.Muted;
+            lblLaunchStatus.Text = "กำลังตรวจสอบ Cookie ของ " + label + "...";
+
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                RobloxAccount fresh;
+                string err;
+                bool ok = RobloxHttp.ValidateCookie(acc.Cookie, out fresh, out err);
+                SafeUiInvoke(delegate
+                {
+                    if (IsDisposed) return;
+                    if (ok && fresh != null)
+                    {
+                        acc.UserId = fresh.UserId;
+                        acc.Username = fresh.Username;
+                        acc.DisplayName = fresh.DisplayName;
+                        acc.LastValidatedUtcTicks = fresh.LastValidatedUtcTicks;
+                        string saveErr;
+                        accountStore.Save(accounts, out saveErr);
+                        RefreshAccountsList();
+                        showingSelectedAccountNote = true;
+                        lblLaunchStatus.ForeColor = DarkTheme.Success;
+                        lblLaunchStatus.Text = "Cookie ของ " + acc.DisplayLabel() + " ใช้งานได้ปกติ";
+                    }
+                    else
+                    {
+                        showingSelectedAccountNote = true;
+                        lblLaunchStatus.ForeColor = DarkTheme.Danger;
+                        lblLaunchStatus.Text = label + ": " + (err ?? "Cookie หมดอายุหรือไม่ถูกต้อง");
+                        bool isExpired = !string.IsNullOrEmpty(err) &&
+                                         (err.IndexOf("401", StringComparison.Ordinal) >= 0 ||
+                                          err.IndexOf("หมดอายุ", StringComparison.Ordinal) >= 0);
+                        if (isExpired && webhookNotifier != null)
+                        {
+                            WebhookConfig cfg = webhookNotifier.GetConfigSnapshot();
+                            if (cfg != null && cfg.Enabled && cfg.NotifyCookieExpired && cfg.IsConfigured())
+                            {
+                                webhookNotifier.NotifyEvent(
+                                    "cookie-check:" + acc.UserId,
+                                    AlertSeverity.Warning,
+                                    "Cookie หมดอายุ: " + label,
+                                    err ?? "กรุณาล็อกอินบัญชีนี้ใหม่เพื่ออัปเดต Cookie",
+                                    "RobloxMulti v1.7.0");
+                            }
+                        }
+                    }
+                });
+            });
         }
 
         void OnQuickSignInClick()
@@ -4007,6 +4741,7 @@ namespace RobloxMulti
                     string saveErr;
                     accountStore.Save(accounts, out saveErr);
                     SaveSelectedAccountIds();
+                    RefreshTagFilterOptions(null);
                     RefreshAccountsList();
                     UpdateCloudUiState();
                     ScheduleCloudAutoSync();
@@ -4155,6 +4890,7 @@ namespace RobloxMulti
                     string saveErr;
                     accountStore.Save(accounts, out saveErr);
                     SaveSelectedAccountIds();
+                    RefreshTagFilterOptions(null);
                     RefreshAccountsList();
                     UpdateCloudUiState();
                     ScheduleCloudAutoSync();
@@ -4269,6 +5005,7 @@ namespace RobloxMulti
                     string saveErr;
                     accountStore.Save(accounts, out saveErr);
                     SaveSelectedAccountIds();
+                    RefreshTagFilterOptions(null);
                     RefreshAccountsList();
                     UpdateCloudUiState();
                     ScheduleCloudAutoSync();
@@ -4280,27 +5017,39 @@ namespace RobloxMulti
 
         void OnRemoveSelectedAccount()
         {
-            int idx = lstAccounts.SelectedIndex;
-            if (idx < 0 || idx >= accounts.Count)
+            RobloxAccount target = GetSelectedAccount();
+            if (target == null)
             {
                 MessageBox.Show(this, "กรุณาคลิกเลือกแถวบัญชีที่ต้องการลบก่อน", "RobloxMulti",
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
-            RobloxAccount target = accounts[idx];
+            RemoveSingleAccount(target);
+        }
+
+        void RemoveSingleAccount(RobloxAccount target)
+        {
+            if (target == null) return;
+            int realIdx = FindAccountIndex(target);
+            if (realIdx < 0 || realIdx >= accounts.Count) return;
+
+            RobloxAccount actual = accounts[realIdx];
             DialogResult r = MessageBox.Show(this,
-                "ต้องการลบบัญชี \"" + target.DisplayLabel() + "\" ออกจากรายการหรือไม่?",
+                "ต้องการลบบัญชี \"" + actual.DisplayLabel() + "\" ออกจากรายการหรือไม่?",
                 "RobloxMulti", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
             if (r != DialogResult.Yes) return;
 
-            accounts.RemoveAt(idx);
+            accounts.RemoveAt(realIdx);
             string err;
             accountStore.Save(accounts, out err);
             SaveSelectedAccountIds();
+            RefreshTagFilterOptions(null);
             RefreshAccountsList();
             UpdateCloudUiState();
             ScheduleCloudAutoSync();
-            lblLaunchStatus.Text = "ลบบัญชี " + target.DisplayLabel() + " แล้ว";
+            showingSelectedAccountNote = true;
+            lblLaunchStatus.ForeColor = DarkTheme.Muted;
+            lblLaunchStatus.Text = "ลบบัญชี " + actual.DisplayLabel() + " แล้ว";
         }
 
         void OnValidateAllAccounts()
@@ -4319,6 +5068,7 @@ namespace RobloxMulti
                 int okCount = 0;
                 int noCookieCount = 0;
                 List<string> expired = new List<string>();
+                List<string> definitelyExpired = new List<string>();
                 foreach (RobloxAccount a in copy)
                 {
                     if (!a.HasCookie())
@@ -4338,8 +5088,33 @@ namespace RobloxMulti
                     }
                     else
                     {
-                        expired.Add(a.DisplayLabel());
+                        string lbl = a.DisplayLabel();
+                        expired.Add(lbl);
+                        if (!string.IsNullOrEmpty(err) &&
+                            (err.IndexOf("401", StringComparison.Ordinal) >= 0 ||
+                             err.IndexOf("หมดอายุ", StringComparison.Ordinal) >= 0))
+                        {
+                            definitelyExpired.Add(lbl);
+                        }
                     }
+                }
+                WebhookNotifier wn = webhookNotifier;
+                if (definitelyExpired.Count > 0 && wn != null)
+                {
+                    try
+                    {
+                        WebhookConfig cfg = wn.GetConfigSnapshot();
+                        if (cfg != null && cfg.Enabled && cfg.NotifyCookieExpired && cfg.IsConfigured())
+                        {
+                            wn.NotifyEvent(
+                                "cookie-expired-batch",
+                                AlertSeverity.Warning,
+                                "พบ Cookie หมดอายุ " + definitelyExpired.Count + " บัญชี",
+                                "บัญชีที่ต้องล็อกอินใหม่: " + string.Join(", ", definitelyExpired.ToArray()),
+                                "RobloxMulti v1.7.0");
+                        }
+                    }
+                    catch { }
                 }
                 try
                 {
@@ -4353,6 +5128,8 @@ namespace RobloxMulti
                             RefreshAccountsList();
                             int checkedCount = copy.Count - noCookieCount;
                             string extra = noCookieCount > 0 ? (" • เฉพาะรหัสผ่าน " + noCookieCount) : "";
+                            showingSelectedAccountNote = true;
+                            lblLaunchStatus.ForeColor = expired.Count == 0 ? DarkTheme.Success : DarkTheme.Warning;
                             lblLaunchStatus.Text = expired.Count == 0
                                 ? ("บัญชีที่มี Cookie ใช้งานได้ปกติ (" + okCount + "/" + checkedCount + ")" + extra)
                                 : ("ใช้งานได้ " + okCount + "/" + checkedCount + extra + " • หมดอายุ: " + string.Join(", ", expired.ToArray()));
@@ -4414,10 +5191,27 @@ namespace RobloxMulti
         void OnAccountSelectionChanged()
         {
             if (launcher == null) return;
-            int idx = lstAccounts.SelectedIndex;
-            if (idx < 0 || idx >= accounts.Count) return;
-            RobloxAccount acc = accounts[idx];
+            RobloxAccount acc = GetSelectedAccount();
+            if (acc == null) return;
+
+            Dictionary<long, AccountRuntimeMetrics> metricsSnap = latestAccountMetrics;
+            AccountRuntimeMetrics m = null;
+            if (metricsSnap != null && acc.UserId > 0)
+                metricsSnap.TryGetValue(acc.UserId, out m);
+
             string note = launcher.GetAccountNote(acc.UserId);
+            if (m != null && m.IsRunning)
+            {
+                showingSelectedAccountNote = true;
+                string summary = m.FormatBadgeSummary();
+                string line = acc.DisplayLabel() + ": " + summary;
+                if (!string.IsNullOrEmpty(note) && note.IndexOf("PID " + m.Pid, StringComparison.Ordinal) < 0)
+                    line = line + " — " + note;
+                lblLaunchStatus.Text = line;
+                lblLaunchStatus.ForeColor = (m.IsHung && m.HungSeconds >= 5) ? DarkTheme.Warning : DarkTheme.Accent;
+                return;
+            }
+
             if (!string.IsNullOrEmpty(note))
             {
                 showingSelectedAccountNote = true;
@@ -4643,6 +5437,8 @@ namespace RobloxMulti
 
             autoArrangePending = false;
             autoArrangeTargetPids = null;
+            freezeDetector.ClearAll();
+            latestAccountMetrics = new Dictionary<long, AccountRuntimeMetrics>();
             if (launcher != null) launcher.StopAllSessions();
 
             int failed = 0;
@@ -4723,11 +5519,23 @@ namespace RobloxMulti
                 cloudAutoSyncTimer.Dispose();
                 cloudAutoSyncTimer = null;
             }
+            if (hourlySummaryTimer != null)
+            {
+                hourlySummaryTimer.Stop();
+                hourlySummaryTimer.Dispose();
+                hourlySummaryTimer = null;
+            }
             AppSettings.Shutdown();
             if (launcher != null)
             {
+                launcher.AlertRaised -= OnLauncherAlert;
                 launcher.Dispose();
                 launcher = null;
+            }
+            if (webhookNotifier != null)
+            {
+                webhookNotifier.Dispose();
+                webhookNotifier = null;
             }
             if (resourceSaver != null)
             {
@@ -4738,6 +5546,12 @@ namespace RobloxMulti
             {
                 antiAfk.Dispose();
                 antiAfk = null;
+            }
+            if (accountContextMenu != null)
+            {
+                if (lstAccounts != null) lstAccounts.ContextMenuStrip = null;
+                accountContextMenu.Dispose();
+                accountContextMenu = null;
             }
             ReleaseAll();
             if (tip != null) { tip.Dispose(); tip = null; }

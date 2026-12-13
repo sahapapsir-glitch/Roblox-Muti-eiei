@@ -684,6 +684,43 @@ namespace RobloxMulti
         }
     }
 
+    internal enum LauncherAlertKind
+    {
+        Disconnected = 0,
+        RejoinSucceeded = 1,
+        RejoinFailed = 2,
+        FrozenRestarted = 3,
+        CookieExpired = 4,
+        StoppedNoPermission = 5
+    }
+
+    internal sealed class LauncherAlert
+    {
+        public LauncherAlertKind Kind { get; set; }
+        public long UserId { get; set; }
+        public string AccountLabel { get; set; }
+        public string Detail { get; set; }
+        public int ErrorCode { get; set; }
+        public DateTime TimestampUtc { get; set; }
+
+        public LauncherAlert()
+        {
+            AccountLabel = "";
+            Detail = "";
+            TimestampUtc = DateTime.UtcNow;
+        }
+
+        public LauncherAlert(LauncherAlertKind kind, long userId, string accountLabel, string detail, int errorCode)
+        {
+            Kind = kind;
+            UserId = userId;
+            AccountLabel = accountLabel ?? "";
+            Detail = detail ?? "";
+            ErrorCode = errorCode;
+            TimestampUtc = DateTime.UtcNow;
+        }
+    }
+
     internal sealed class RobloxLauncherEngine : IDisposable
     {
         sealed class TrackedSession
@@ -702,6 +739,8 @@ namespace RobloxMulti
             public int ConsecutiveRapidFailures;
             public int RejoinCount;
             public string LastNote;
+            public bool PendingRejoinSuccessAlert;
+            public bool HandlingFreeze;
         }
 
         readonly Thread worker;
@@ -712,6 +751,7 @@ namespace RobloxMulti
         readonly List<TrackedSession> sessions = new List<TrackedSession>();
         readonly HashSet<string> claimedLogs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         readonly Dictionary<int, LaunchedAccountInfo> pidToAccount = new Dictionary<int, LaunchedAccountInfo>();
+        readonly Dictionary<long, LaunchTargetSpec> lastTargetByUserId = new Dictionary<long, LaunchTargetSpec>();
 
         volatile bool autoRejoin = true;
         volatile int staggerSeconds = 7;
@@ -728,6 +768,7 @@ namespace RobloxMulti
 
         public event Action<int, LaunchedAccountInfo> ProcessLaunched;
         public event Action LaunchBatchCompleted;
+        public event Action<LauncherAlert> AlertRaised;
 
         public RobloxLauncherEngine()
         {
@@ -752,6 +793,17 @@ namespace RobloxMulti
             {
                 return new Dictionary<int, LaunchedAccountInfo>(pidToAccount);
             }
+        }
+
+        public Dictionary<long, AccountRuntimeMetrics> GetAllAccountMetricsSnapshot()
+        {
+            return GetAllAccountMetricsSnapshot(null);
+        }
+
+        public Dictionary<long, AccountRuntimeMetrics> GetAllAccountMetricsSnapshot(FreezeDetector freezeDetector)
+        {
+            Dictionary<int, LaunchedAccountInfo> snap = GetPidAccountSnapshot();
+            return InstanceWindowController.CollectAccountMetrics(snap, freezeDetector, DateTime.UtcNow);
         }
 
         public Dictionary<int, string> GetPidTitleSnapshot()
@@ -818,7 +870,7 @@ namespace RobloxMulti
             {
                 foreach (TrackedSession s in sessions)
                 {
-                    if (s.Active && !s.LaunchPending && s.Pid > 0)
+                    if (s.Active && !s.LaunchPending && !s.HandlingFreeze && s.Pid > 0)
                         pids.Add(s.Pid);
                 }
             }
@@ -891,6 +943,413 @@ namespace RobloxMulti
             return null;
         }
 
+        public bool TryGetAccountRuntime(long userId, out int pid, out DateTime launchTimeUtc, out LaunchTargetSpec lastTarget)
+        {
+            pid = 0;
+            launchTimeUtc = DateTime.MinValue;
+            lastTarget = null;
+            if (userId <= 0) return false;
+
+            int candidatePid = 0;
+            DateTime candidateLaunch = DateTime.MinValue;
+            LaunchTargetSpec foundTarget = null;
+
+            lock (sync)
+            {
+                LaunchTargetSpec saved;
+                if (lastTargetByUserId.TryGetValue(userId, out saved) && saved != null)
+                    foundTarget = saved.Clone();
+
+                foreach (TrackedSession s in sessions)
+                {
+                    if (s.Account != null && s.Account.UserId == userId)
+                    {
+                        if (s.Target != null) foundTarget = s.Target.Clone();
+                        if (s.Active && !s.LaunchPending && !s.HandlingFreeze && s.Pid > 0)
+                        {
+                            candidatePid = s.Pid;
+                            candidateLaunch = s.LaunchTimeUtc;
+                        }
+                        break;
+                    }
+                }
+
+                if (candidatePid <= 0)
+                {
+                    foreach (KeyValuePair<int, LaunchedAccountInfo> kv in pidToAccount)
+                    {
+                        LaunchedAccountInfo info = kv.Value;
+                        if (kv.Key > 0 && info != null && info.UserId == userId)
+                        {
+                            if (candidatePid <= 0 || info.LaunchTimeUtc >= candidateLaunch)
+                            {
+                                candidatePid = kv.Key;
+                                candidateLaunch = info.LaunchTimeUtc;
+                            }
+                        }
+                    }
+                }
+            }
+
+            lastTarget = foundTarget;
+            if (candidatePid > 0 && IsProcessAlive(candidatePid))
+            {
+                pid = candidatePid;
+                launchTimeUtc = candidateLaunch;
+                return true;
+            }
+            return false;
+        }
+
+        public bool KillAccountSession(long userId, out string message)
+        {
+            message = null;
+            if (userId <= 0)
+            {
+                message = "ไม่พบข้อมูลบัญชี";
+                return false;
+            }
+
+            List<int> pidsToKill = new List<int>();
+            string accountLabel = "ID " + userId;
+            bool hadSession = false;
+            bool batchDone = false;
+
+            lock (sync)
+            {
+                foreach (TrackedSession s in sessions)
+                {
+                    if (s.Account != null && s.Account.UserId == userId)
+                    {
+                        accountLabel = s.Account.DisplayLabel();
+                        if (s.Active || s.LaunchPending || s.Pid > 0)
+                            hadSession = true;
+                        if (s.Pid > 0 && !pidsToKill.Contains(s.Pid))
+                            pidsToKill.Add(s.Pid);
+                        s.Active = false;
+                        s.LaunchPending = false;
+                        s.PendingRejoinSuccessAlert = false;
+                        s.HandlingFreeze = false;
+                        s.Pid = 0;
+                        s.LastNote = "ปิดหน้าต่างโดยผู้ใช้ (หยุด Auto-Rejoin)";
+                    }
+                }
+
+                List<int> mapKeysToRemove = null;
+                foreach (KeyValuePair<int, LaunchedAccountInfo> kv in pidToAccount)
+                {
+                    if (kv.Value != null && kv.Value.UserId == userId)
+                    {
+                        if (!string.IsNullOrEmpty(kv.Value.DisplayLabel))
+                            accountLabel = kv.Value.DisplayLabel;
+                        if (kv.Key > 0 && !pidsToKill.Contains(kv.Key))
+                            pidsToKill.Add(kv.Key);
+                        if (mapKeysToRemove == null) mapKeysToRemove = new List<int>();
+                        mapKeysToRemove.Add(kv.Key);
+                    }
+                }
+                if (mapKeysToRemove != null)
+                {
+                    for (int i = 0; i < mapKeysToRemove.Count; i++)
+                        pidToAccount.Remove(mapKeysToRemove[i]);
+                }
+
+                bool anyPending = false;
+                foreach (TrackedSession s in sessions)
+                {
+                    if (s.Active && s.LaunchPending) { anyPending = true; break; }
+                }
+                queueActive = anyPending;
+                batchDone = CheckBatchCompletedLocked();
+            }
+
+            if (batchDone) RaiseLaunchBatchCompleted();
+
+            if (pidsToKill.Count == 0)
+            {
+                if (hadSession)
+                {
+                    wakeEvent.Set();
+                    message = "ยกเลิกคิว/หยุด Auto-Rejoin ของ " + accountLabel + " แล้ว";
+                    return true;
+                }
+                message = "บัญชีนี้ไม่ได้กำลังเปิดเกมอยู่";
+                return false;
+            }
+
+            int killedCount = 0;
+            int alreadyDeadCount = 0;
+            string lastErr = null;
+            for (int i = 0; i < pidsToKill.Count; i++)
+            {
+                int targetPid = pidsToKill[i];
+                string err;
+                if (InstanceWindowController.KillPid(targetPid, out err))
+                {
+                    killedCount++;
+                }
+                else if (!IsProcessAlive(targetPid))
+                {
+                    alreadyDeadCount++;
+                }
+                else
+                {
+                    lastErr = err;
+                }
+            }
+
+            wakeEvent.Set();
+            if (lastErr != null && killedCount == 0)
+            {
+                message = "หยุด Auto-Rejoin แล้ว แต่ปิดหน้าต่าง " + accountLabel + " ไม่สำเร็จ: " + lastErr;
+                return false;
+            }
+            if (killedCount > 0)
+            {
+                message = "ปิดหน้าต่าง " + accountLabel + " (PID " + pidsToKill[0] + ") และหยุด Auto-Rejoin แล้ว";
+                return true;
+            }
+            if (alreadyDeadCount > 0 || hadSession)
+            {
+                message = "หยุด Auto-Rejoin ของ " + accountLabel + " แล้ว (หน้าต่างเกมปิดอยู่แล้ว)";
+                return true;
+            }
+            message = "บัญชีนี้ไม่ได้กำลังเปิดเกมอยู่";
+            return false;
+        }
+
+        public bool RejoinAccountNow(long userId, RobloxAccount account, LaunchTargetSpec fallbackSpec, out string message)
+        {
+            message = null;
+            if (userId <= 0 && account != null && account.UserId > 0)
+                userId = account.UserId;
+            if (userId <= 0)
+            {
+                message = "ไม่พบข้อมูลบัญชีสำหรับ Rejoin";
+                return false;
+            }
+
+            RobloxAccount resolvedAccount = account;
+            LaunchTargetSpec chosenTarget = null;
+            List<int> oldPids = new List<int>();
+            int prevRejoinCount = 0;
+
+            lock (sync)
+            {
+                foreach (TrackedSession s in sessions)
+                {
+                    if (s.Account != null && s.Account.UserId == userId)
+                    {
+                        if (resolvedAccount == null) resolvedAccount = s.Account;
+                        if (chosenTarget == null && s.Target != null) chosenTarget = s.Target.Clone();
+                        if (s.RejoinCount > prevRejoinCount) prevRejoinCount = s.RejoinCount;
+                        if (s.Pid > 0 && !oldPids.Contains(s.Pid)) oldPids.Add(s.Pid);
+                    }
+                }
+
+                if (chosenTarget == null)
+                {
+                    LaunchTargetSpec saved;
+                    if (lastTargetByUserId.TryGetValue(userId, out saved) && saved != null)
+                        chosenTarget = saved.Clone();
+                }
+                if (chosenTarget == null && fallbackSpec != null)
+                    chosenTarget = fallbackSpec.Clone();
+
+                if (resolvedAccount == null || !resolvedAccount.HasCookie())
+                {
+                    message = "บัญชีนี้ยังไม่มี Cookie สำหรับเข้าเกม — กรุณาล็อกอินก่อน";
+                    return false;
+                }
+                if (chosenTarget == null)
+                {
+                    message = "ยังไม่มีเป้าหมายเกม/เซิฟเวอร์สำหรับบัญชีนี้ — กรุณาใส่ Place ID หรือลิงก์ VIP ก่อน";
+                    return false;
+                }
+
+                // Deactivate existing session and detach PID map before killing so MonitorSession won't raise a false disconnect
+                foreach (TrackedSession s in sessions)
+                {
+                    if (s.Account != null && s.Account.UserId == userId)
+                    {
+                        s.Active = false;
+                        s.LaunchPending = false;
+                        s.PendingRejoinSuccessAlert = false;
+                        s.HandlingFreeze = false;
+                        s.Pid = 0;
+                    }
+                }
+                List<int> mapKeysToRemove = null;
+                foreach (KeyValuePair<int, LaunchedAccountInfo> kv in pidToAccount)
+                {
+                    if (kv.Value != null && kv.Value.UserId == userId)
+                    {
+                        if (kv.Key > 0 && !oldPids.Contains(kv.Key)) oldPids.Add(kv.Key);
+                        if (mapKeysToRemove == null) mapKeysToRemove = new List<int>();
+                        mapKeysToRemove.Add(kv.Key);
+                    }
+                }
+                if (mapKeysToRemove != null)
+                {
+                    for (int i = 0; i < mapKeysToRemove.Count; i++)
+                        pidToAccount.Remove(mapKeysToRemove[i]);
+                }
+            }
+
+            // Kill any existing running instance for ONLY this account before re-enqueuing
+            for (int i = 0; i < oldPids.Count; i++)
+            {
+                int oldPid = oldPids[i];
+                if (oldPid <= 0 || !IsProcessAlive(oldPid)) continue;
+                string killErr;
+                if (!InstanceWindowController.KillPid(oldPid, out killErr) && IsProcessAlive(oldPid))
+                {
+                    message = "ปิดหน้าต่างเดิม (PID " + oldPid + ") ไม่สำเร็จ: " + killErr;
+                    return false;
+                }
+            }
+
+            lock (sync)
+            {
+                for (int i = sessions.Count - 1; i >= 0; i--)
+                {
+                    if (sessions[i].Account != null && sessions[i].Account.UserId == userId)
+                        sessions.RemoveAt(i);
+                }
+
+                TrackedSession ts = new TrackedSession();
+                ts.Generation = currentGeneration;
+                ts.Account = resolvedAccount;
+                ts.Target = chosenTarget.Clone();
+                ts.Active = true;
+                ts.LaunchPending = true;
+                ts.RejoinCount = prevRejoinCount + 1;
+                ts.PendingRejoinSuccessAlert = true;
+                ts.NextRetryUtc = DateTime.UtcNow;
+                ts.LastNote = "กำลัง Rejoin บัญชีนี้...";
+                sessions.Add(ts);
+                lastTargetByUserId[userId] = chosenTarget.Clone();
+                queueActive = true;
+                status = "กำลัง Rejoin " + resolvedAccount.DisplayLabel() + "...";
+            }
+
+            wakeEvent.Set();
+            message = "กำลัง Rejoin บัญชี " + resolvedAccount.DisplayLabel() + "...";
+            return true;
+        }
+
+        public bool HandleFrozenPid(int pid, out string accountLabel)
+        {
+            accountLabel = "";
+            if (pid <= 0) return false;
+
+            TrackedSession targetSession = null;
+            RobloxAccount targetAccount = null;
+
+            lock (sync)
+            {
+                foreach (TrackedSession s in sessions)
+                {
+                    if (s.Active && !s.LaunchPending && !s.HandlingFreeze && s.Pid == pid)
+                    {
+                        targetSession = s;
+                        targetAccount = s.Account;
+                        accountLabel = s.Account != null ? s.Account.DisplayLabel() : ("PID " + pid);
+                        s.HandlingFreeze = true;
+                        break;
+                    }
+                }
+            }
+
+            // Strictly refuse to touch PIDs not owned by an active launcher session
+            if (targetSession == null) return false;
+
+            string killErr;
+            bool killed = InstanceWindowController.KillPid(pid, out killErr);
+            if (!killed && IsProcessAlive(pid))
+            {
+                lock (sync)
+                {
+                    targetSession.HandlingFreeze = false;
+                    targetSession.LastNote = "พบหน้าต่างค้าง แต่ปิดไม่สำเร็จ: " + killErr;
+                }
+                RaiseAlert(
+                    LauncherAlertKind.RejoinFailed,
+                    targetAccount,
+                    "พบหน้าต่างค้าง (PID " + pid + ") แต่ปิดโปรเซสไม่สำเร็จ: " + killErr,
+                    0);
+                return false;
+            }
+
+            bool hitRapidLimit = false;
+            bool scheduledRejoin = false;
+            int rejoinNum = 0;
+            string rapidNote = null;
+
+            lock (sync)
+            {
+                targetSession.HandlingFreeze = false;
+                pidToAccount.Remove(pid);
+
+                if (targetSession.Active &&
+                    targetSession.Generation == currentGeneration &&
+                    targetSession.Account != null &&
+                    targetSession.Account.HasCookie() &&
+                    targetSession.Target != null)
+                {
+                    if (!targetSession.Connected) targetSession.ConsecutiveRapidFailures++;
+                    else targetSession.ConsecutiveRapidFailures = 0;
+
+                    if (targetSession.ConsecutiveRapidFailures >= 3)
+                    {
+                        targetSession.Pid = 0;
+                        targetSession.Active = false;
+                        targetSession.LaunchPending = false;
+                        targetSession.PendingRejoinSuccessAlert = false;
+                        targetSession.LastNote = "หยุด Auto-Rejoin: หน้าต่างค้างติดกัน 3 ครั้ง";
+                        rapidNote = targetSession.LastNote;
+                        hitRapidLimit = true;
+                    }
+                    else
+                    {
+                        targetSession.Pid = 0;
+                        targetSession.LogFilePath = null;
+                        targetSession.Connected = false;
+                        targetSession.RejoinCount++;
+                        rejoinNum = targetSession.RejoinCount;
+                        targetSession.LaunchPending = true;
+                        targetSession.PendingRejoinSuccessAlert = true;
+                        targetSession.NextRetryUtc = DateTime.UtcNow.AddSeconds(5);
+                        targetSession.LastNote = "พบหน้าต่างค้าง — ปิดและกำลัง Rejoin (ครั้งที่ " + rejoinNum + ")";
+                        queueActive = true;
+                        scheduledRejoin = true;
+                    }
+                }
+                else
+                {
+                    targetSession.Pid = 0;
+                    targetSession.Active = false;
+                    targetSession.LaunchPending = false;
+                    targetSession.PendingRejoinSuccessAlert = false;
+                    targetSession.LastNote = "พบหน้าต่างค้าง — ปิดหน้าต่างแล้ว";
+                }
+            }
+
+            wakeEvent.Set();
+
+            string frozenDetail = scheduledRejoin
+                ? ("พบหน้าต่างค้าง (PID " + pid + ") — ปิดและสั่ง Rejoin อัตโนมัติแล้ว (ครั้งที่ " + rejoinNum + ")")
+                : ("พบหน้าต่างค้าง (PID " + pid + ") — ปิดหน้าต่างแล้ว");
+            RaiseAlert(LauncherAlertKind.FrozenRestarted, targetAccount, frozenDetail, 0);
+
+            if (hitRapidLimit)
+            {
+                RaiseAlert(LauncherAlertKind.RejoinFailed, targetAccount, rapidNote, 0);
+            }
+
+            return true;
+        }
+
         public void Start() { worker.Start(); }
 
         public void EnqueueLaunch(List<RobloxAccount> accounts, LaunchTargetSpec target)
@@ -917,6 +1376,7 @@ namespace RobloxMulti
                     ts.NextRetryUtc = now;
                     ts.LastNote = "รอคิวเปิดเกม...";
                     sessions.Add(ts);
+                    if (acc.UserId > 0) lastTargetByUserId[acc.UserId] = target.Clone();
                     added++;
                 }
                 if (added > 0)
@@ -939,6 +1399,8 @@ namespace RobloxMulti
                 {
                     s.Active = false;
                     s.LaunchPending = false;
+                    s.PendingRejoinSuccessAlert = false;
+                    s.HandlingFreeze = false;
                 }
                 sessions.Clear();
                 claimedLogs.Clear();
@@ -996,7 +1458,7 @@ namespace RobloxMulti
                         if (nextToLaunch == null && now >= s.NextRetryUtc && now >= nextLaunchAllowedUtc)
                             nextToLaunch = s;
                     }
-                    else if (s.Pid > 0)
+                    else if (s.Pid > 0 && !s.HandlingFreeze)
                     {
                         activeMonitor.Add(s);
                     }
@@ -1039,16 +1501,20 @@ namespace RobloxMulti
                     {
                         s.LaunchPending = false;
                         s.Active = false;
+                        s.PendingRejoinSuccessAlert = false;
                         s.LastNote = vipErr;
                         batchDone = CheckBatchCompletedLocked();
                     }
                     status = "เปิด VIP ไม่สำเร็จ (" + s.Account.DisplayLabel() + "): " + vipErr;
+                    RaiseAlert(LauncherAlertKind.StoppedNoPermission, s.Account, vipErr, 0);
                     if (batchDone) RaiseLaunchBatchCompleted();
                     return;
                 }
                 // Share resolved PlaceId/LinkCode/AccessCode with sibling queued VIP sessions
                 lock (sync)
                 {
+                    if (s.Account != null && s.Account.UserId > 0)
+                        lastTargetByUserId[s.Account.UserId] = spec.Clone();
                     foreach (TrackedSession other in sessions)
                     {
                         if (other.Active && other.Target.IsVip && other.Target.RawInput == spec.RawInput)
@@ -1056,6 +1522,8 @@ namespace RobloxMulti
                             other.Target.PlaceId = spec.PlaceId;
                             other.Target.LinkCode = spec.LinkCode;
                             other.Target.AccessCode = spec.AccessCode;
+                            if (other.Account != null && other.Account.UserId > 0)
+                                lastTargetByUserId[other.Account.UserId] = other.Target.Clone();
                         }
                     }
                 }
@@ -1065,14 +1533,18 @@ namespace RobloxMulti
             if (!RobloxServerResolver.FetchAuthTicket(s.Account.Cookie, spec.PlaceId, out ticket, out ticketErr))
             {
                 bool batchDone;
+                bool wasRejoin;
                 lock (sync)
                 {
+                    wasRejoin = s.RejoinCount > 0;
                     s.LaunchPending = false;
                     s.Active = false;
+                    s.PendingRejoinSuccessAlert = false;
                     s.LastNote = ticketErr;
                     batchDone = CheckBatchCompletedLocked();
                 }
                 status = s.Account.DisplayLabel() + ": " + ticketErr;
+                RaiseAuthTicketFailureAlert(s.Account, ticketErr, wasRejoin);
                 if (batchDone) RaiseLaunchBatchCompleted();
                 return;
             }
@@ -1116,13 +1588,18 @@ namespace RobloxMulti
             catch (Exception ex)
             {
                 bool batchDone;
+                bool wasRejoin;
+                string errNote = "เปิด RobloxPlayerBeta.exe ไม่สำเร็จ: " + ex.Message;
                 lock (sync)
                 {
+                    wasRejoin = s.RejoinCount > 0;
                     s.LaunchPending = false;
                     s.Active = false;
-                    s.LastNote = "เปิด RobloxPlayerBeta.exe ไม่สำเร็จ: " + ex.Message;
+                    s.PendingRejoinSuccessAlert = false;
+                    s.LastNote = errNote;
                     batchDone = CheckBatchCompletedLocked();
                 }
+                if (wasRejoin) RaiseAlert(LauncherAlertKind.RejoinFailed, s.Account, errNote, 0);
                 if (batchDone) RaiseLaunchBatchCompleted();
                 return;
             }
@@ -1155,30 +1632,89 @@ namespace RobloxMulti
 
         void MonitorSession(TrackedSession s, bool rejoinOn, DateTime now)
         {
+            int sessionPid;
+            DateTime launchTimeUtc;
+            lock (sync)
+            {
+                if (!s.Active || s.HandlingFreeze || s.Pid <= 0) return;
+                sessionPid = s.Pid;
+                launchTimeUtc = s.LaunchTimeUtc;
+            }
+
             if (string.IsNullOrEmpty(s.LogFilePath))
                 TryMatchLogFile(s);
 
-            bool alive = IsProcessAlive(s.Pid);
+            bool alive = IsProcessAlive(sessionPid);
             LogInspectionResult logRes = !string.IsNullOrEmpty(s.LogFilePath)
                 ? RobloxLogAnalyzer.InspectLogText(RobloxLogAnalyzer.ReadAllShared(s.LogFilePath))
                 : new LogInspectionResult();
 
             if (logRes.Connected)
             {
-                s.Connected = true;
-                s.ConsecutiveRapidFailures = 0;
+                bool notifyRejoinOk = false;
+                int rejoinNum = 0;
+                lock (sync)
+                {
+                    if (!s.Active || s.HandlingFreeze || s.Pid != sessionPid) return;
+                    s.Connected = true;
+                    s.ConsecutiveRapidFailures = 0;
+                    if (s.RejoinCount > 0 && s.PendingRejoinSuccessAlert)
+                    {
+                        s.PendingRejoinSuccessAlert = false;
+                        rejoinNum = s.RejoinCount;
+                        notifyRejoinOk = true;
+                    }
+                }
+                if (notifyRejoinOk)
+                {
+                    RaiseAlert(
+                        LauncherAlertKind.RejoinSucceeded,
+                        s.Account,
+                        "กลับเข้าเกมสำเร็จ (Rejoin ครั้งที่ " + rejoinNum + ", PID " + sessionPid + ")",
+                        0);
+                }
+            }
+            else if (alive && string.IsNullOrEmpty(s.LogFilePath) && (now - launchTimeUtc).TotalSeconds >= 30.0)
+            {
+                bool notifyRejoinFallback = false;
+                int rejoinNum = 0;
+                lock (sync)
+                {
+                    if (s.Active && !s.HandlingFreeze && s.Pid == sessionPid &&
+                        !s.Connected && s.RejoinCount > 0 && s.PendingRejoinSuccessAlert)
+                    {
+                        s.PendingRejoinSuccessAlert = false;
+                        rejoinNum = s.RejoinCount;
+                        notifyRejoinFallback = true;
+                    }
+                }
+                if (notifyRejoinFallback)
+                {
+                    RaiseAlert(
+                        LauncherAlertKind.RejoinSucceeded,
+                        s.Account,
+                        "กลับเข้าเกมสำเร็จ (Rejoin ครั้งที่ " + rejoinNum + ", PID " + sessionPid + ")",
+                        0);
+                }
             }
 
             if (logRes.Action == DisconnectAction.StopManualExit ||
                 logRes.Action == DisconnectAction.StopJoinedElsewhere ||
                 logRes.Action == DisconnectAction.StopNoAccess)
             {
+                bool shouldNotifyStop = false;
                 lock (sync)
                 {
+                    if (!s.Active || s.HandlingFreeze || s.Pid != sessionPid) return;
                     if (!alive && s.Pid > 0) pidToAccount.Remove(s.Pid);
                     s.Active = false;
+                    s.PendingRejoinSuccessAlert = false;
                     s.LastNote = logRes.Reason;
+                    shouldNotifyStop = logRes.Action == DisconnectAction.StopJoinedElsewhere ||
+                                       logRes.Action == DisconnectAction.StopNoAccess;
                 }
+                if (shouldNotifyStop)
+                    RaiseAlert(LauncherAlertKind.StoppedNoPermission, s.Account, logRes.Reason, logRes.ErrorCode);
                 return;
             }
 
@@ -1186,16 +1722,28 @@ namespace RobloxMulti
             {
                 if (!rejoinOn)
                 {
+                    bool transitioned = false;
                     lock (sync)
                     {
+                        if (!s.Active || s.HandlingFreeze || s.Pid != sessionPid) return;
                         if (!alive && s.Pid > 0) pidToAccount.Remove(s.Pid);
                         s.Active = false;
+                        s.PendingRejoinSuccessAlert = false;
                         s.LastNote = logRes.Reason;
+                        transitioned = true;
                     }
+                    if (transitioned)
+                        RaiseAlert(LauncherAlertKind.Disconnected, s.Account, logRes.Reason, logRes.ErrorCode);
                     return;
                 }
-                if (alive) TerminateStalePid(s.Pid);
-                ScheduleRejoin(s, logRes.Reason, now);
+
+                lock (sync)
+                {
+                    if (!s.Active || s.HandlingFreeze || s.Pid != sessionPid) return;
+                }
+                RaiseAlert(LauncherAlertKind.Disconnected, s.Account, logRes.Reason, logRes.ErrorCode);
+                if (alive) TerminateStalePid(sessionPid);
+                ScheduleRejoin(s, logRes.Reason, logRes.ErrorCode, now);
                 return;
             }
 
@@ -1203,6 +1751,10 @@ namespace RobloxMulti
             {
                 // Give Roblox a brief moment to flush final log lines before checking shutDown/errors.
                 Thread.Sleep(1200);
+                lock (sync)
+                {
+                    if (!s.Active || s.HandlingFreeze || s.Pid != sessionPid) return;
+                }
                 if (string.IsNullOrEmpty(s.LogFilePath)) TryMatchLogFile(s);
                 if (!string.IsNullOrEmpty(s.LogFilePath))
                     logRes = RobloxLogAnalyzer.InspectLogText(RobloxLogAnalyzer.ReadAllShared(s.LogFilePath));
@@ -1211,35 +1763,59 @@ namespace RobloxMulti
                     logRes.Action == DisconnectAction.StopJoinedElsewhere ||
                     logRes.Action == DisconnectAction.StopNoAccess)
                 {
+                    bool shouldNotifyStop = false;
                     lock (sync)
                     {
+                        if (!s.Active || s.HandlingFreeze || s.Pid != sessionPid) return;
                         if (s.Pid > 0) pidToAccount.Remove(s.Pid);
                         s.Active = false;
+                        s.PendingRejoinSuccessAlert = false;
                         s.LastNote = logRes.Reason;
+                        shouldNotifyStop = logRes.Action == DisconnectAction.StopJoinedElsewhere ||
+                                           logRes.Action == DisconnectAction.StopNoAccess;
                     }
+                    if (shouldNotifyStop)
+                        RaiseAlert(LauncherAlertKind.StoppedNoPermission, s.Account, logRes.Reason, logRes.ErrorCode);
                     return;
                 }
 
                 if (!rejoinOn)
                 {
+                    bool transitioned = false;
                     lock (sync)
                     {
+                        if (!s.Active || s.HandlingFreeze || s.Pid != sessionPid) return;
                         if (s.Pid > 0) pidToAccount.Remove(s.Pid);
                         s.Active = false;
+                        s.PendingRejoinSuccessAlert = false;
                         s.LastNote = "เกมปิดตัวลง";
+                        transitioned = true;
                     }
+                    if (transitioned)
+                        RaiseAlert(LauncherAlertKind.Disconnected, s.Account, "เกมปิดตัวลง", logRes.ErrorCode);
                     return;
                 }
-                ScheduleRejoin(s, "เกมปิดตัวกะทันหัน (Rejoin อัตโนมัติ)", now);
+
+                lock (sync)
+                {
+                    if (!s.Active || s.HandlingFreeze || s.Pid != sessionPid) return;
+                }
+                string crashReason = "เกมปิดตัวกะทันหัน (Rejoin อัตโนมัติ)";
+                RaiseAlert(LauncherAlertKind.Disconnected, s.Account, crashReason, logRes.ErrorCode);
+                ScheduleRejoin(s, crashReason, logRes.ErrorCode, now);
             }
         }
 
-        void ScheduleRejoin(TrackedSession s, string reason, DateTime now)
+        void ScheduleRejoin(TrackedSession s, string reason, int errorCode, DateTime now)
         {
+            bool rapidLimitReached = false;
+            string rapidNote = null;
+            RobloxAccount acc = null;
             lock (sync)
             {
                 if (s.Pid > 0) pidToAccount.Remove(s.Pid);
-                if (!s.Active || s.Generation != currentGeneration) return;
+                if (!s.Active || s.HandlingFreeze || s.Generation != currentGeneration) return;
+                acc = s.Account;
                 if (!s.Connected) s.ConsecutiveRapidFailures++;
                 else s.ConsecutiveRapidFailures = 0;
 
@@ -1247,16 +1823,66 @@ namespace RobloxMulti
                 {
                     s.Active = false;
                     s.LaunchPending = false;
+                    s.PendingRejoinSuccessAlert = false;
                     s.LastNote = "หยุด Auto-Rejoin: เข้าไม่ได้ติดกัน 3 ครั้ง (" + reason + ")";
-                    return;
+                    rapidNote = s.LastNote;
+                    rapidLimitReached = true;
                 }
+                else
+                {
+                    s.Pid = 0;
+                    s.LogFilePath = null;
+                    s.RejoinCount++;
+                    s.LaunchPending = true;
+                    s.PendingRejoinSuccessAlert = true;
+                    s.NextRetryUtc = now.AddSeconds(10);
+                    s.LastNote = reason + " (ครั้งที่ " + s.RejoinCount + ")";
+                }
+            }
+            if (rapidLimitReached)
+                RaiseAlert(LauncherAlertKind.RejoinFailed, acc, rapidNote, errorCode);
+        }
 
-                s.Pid = 0;
-                s.LogFilePath = null;
-                s.RejoinCount++;
-                s.LaunchPending = true;
-                s.NextRetryUtc = now.AddSeconds(10);
-                s.LastNote = reason + " (ครั้งที่ " + s.RejoinCount + ")";
+        void RaiseAuthTicketFailureAlert(RobloxAccount account, string ticketErr, bool wasRejoin)
+        {
+            string msg = ticketErr ?? "ขอตั๋วเข้าเกมไม่สำเร็จ";
+            if (msg.IndexOf("401", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                msg.IndexOf("Cookie", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                msg.IndexOf("Challenge", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                int code = msg.IndexOf("401", StringComparison.OrdinalIgnoreCase) >= 0 ? 401 : 0;
+                RaiseAlert(LauncherAlertKind.CookieExpired, account, msg, code);
+                return;
+            }
+            if (msg.IndexOf("403", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                msg.IndexOf("moderated", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                RaiseAlert(LauncherAlertKind.StoppedNoPermission, account, msg, 403);
+                return;
+            }
+            if (wasRejoin)
+            {
+                RaiseAlert(LauncherAlertKind.RejoinFailed, account, msg, 0);
+            }
+        }
+
+        void RaiseAlert(LauncherAlertKind kind, RobloxAccount account, string detail, int errorCode)
+        {
+            Action<LauncherAlert> handler = AlertRaised;
+            if (handler == null) return;
+
+            long uid = account != null ? account.UserId : 0;
+            string label = account != null ? account.DisplayLabel() : "";
+            LauncherAlert alert = new LauncherAlert(kind, uid, label, detail, errorCode);
+
+            Delegate[] subscribers = handler.GetInvocationList();
+            for (int i = 0; i < subscribers.Length; i++)
+            {
+                Action<LauncherAlert> sub = subscribers[i] as Action<LauncherAlert>;
+                if (sub != null)
+                {
+                    try { sub(alert); } catch { }
+                }
             }
         }
 

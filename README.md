@@ -1,19 +1,26 @@
-# RobloxMulti v1.6.0 — Cloud Vault (ซิงก์บัญชี/รหัสผ่านข้ามเครื่อง) + หลายหน้าต่าง + เกมโปรด (Preset) + จัดเรียงหน้าต่าง + อัปเดตในแอป + Anti-AFK + ปรับ RAM
+# RobloxMulti v1.7.0 — คุมรายบัญชี & กันเกมค้าง + แจ้งเตือน Discord/Telegram + กลุ่มบัญชี & นำเข้าชุด + Cloud Vault + หลายหน้าต่าง + Anti-AFK + ปรับ RAM
 
-โปรแกรมบน Windows ในดีไซน์ **Windows 11 Dark Dashboard** ที่ช่วยให้เปิด Roblox (RobloxPlayerBeta.exe) ได้หลายหน้าต่างพร้อมกัน พร้อม **ระบบบัญชีคลาวด์ & คลังรหัสผ่าน (Zero-Knowledge E2EE)** ซิงก์บัญชี Roblox, Cookie, รหัสผ่าน, อีเมล, 2FA, โน้ต, เกมโปรด และตั้งค่าไปใช้เครื่องไหนก็ได้ (มีหน้า **Web Vault** ดู-จัดการจากเบราว์เซอร์/มือถือได้ด้วย), **เกมโปรด (Game Presets)** เปิดคลิกเดียว, **จัดเรียงหน้าต่างอัตโนมัติ (Grid/Cascade) & ตั้งชื่อตามบัญชี**, **ปุ่มอัปเดตเวอร์ชันล่าสุดในแอป**, ล็อกอินด้วย **Quick Sign-In (โค้ด 6 หลัก / QR Code)** หรือ Edge Login, เปิดเกมเข้าเซิฟปกติหรือเซิฟ VIP, Auto-Rejoin, กันหลุด AFK 20 นาที และปรับ RAM/CPU/GPU
-*(A modern Windows 11 Dark Dashboard tool for multi-instance Roblox with a Zero-Knowledge E2EE Cloud Account & Web Vault on Cloudflare Workers + D1, portable `.rmvault` backup, account secrets manager, settings persistence, one-click Game Presets, Window Grid/Cascade & account window titles, in-app GitHub auto-updater, Quick Sign-In, Edge CDP login, VIP/Normal multi-launch, Auto-Rejoin, 20-min Anti-AFK, soft RAM caps, and PC resource saving — external APIs only.)*
+โปรแกรมบน Windows ในดีไซน์ **Windows 11 Dark Dashboard** ที่ช่วยให้เปิด Roblox (RobloxPlayerBeta.exe) ได้หลายหน้าต่างพร้อมกัน พร้อม **ควบคุมรายบัญชี (โฟกัส/Rejoin/ปิดเฉพาะจอ) + แสดง RAM/Uptime ต่อจอ + ตรวจจับเกมค้าง (Freeze Detector)**, **แจ้งเตือนเข้า Discord & Telegram (DPAPI)**, **จัดกลุ่มบัญชี (Tags) + ค้นหา/กรอง + นำเข้าชุด (Bulk Import)**, **ระบบบัญชีคลาวด์ & คลังรหัสผ่าน (Zero-Knowledge E2EE)** พร้อมหน้า **Web Vault**, **เกมโปรด (Game Presets)**, **จัดเรียงหน้าต่างอัตโนมัติ (Grid/Cascade)**, **อัปเดตเวอร์ชันในแอป**, Quick Sign-In / Edge Login, Auto-Rejoin, กันหลุด AFK 20 นาที และปรับ RAM/CPU/GPU
+*(A modern Windows 11 Dark Dashboard tool for multi-instance Roblox featuring per-account Focus/Rejoin/Kill control, live per-account RAM & Uptime, Not-Responding Freeze Detector, DPAPI-encrypted Discord & Telegram webhook alerts with hourly summaries, Account Groups/Tags, search/filter & Bulk Import, Zero-Knowledge E2EE Cloud Vault on Cloudflare Workers + D1, portable `.rmvault` backup, Game Presets, Window Grid/Cascade, in-app GitHub auto-updater, Quick Sign-In, Edge CDP login, Auto-Rejoin, 20-min Anti-AFK, soft RAM caps, and PC resource saving — external APIs only.)*
 
-## สิ่งใหม่ใน v1.6.0 (What's New)
+## สิ่งใหม่ใน v1.7.0 (What's New)
 
-- **ระบบบัญชีคลาวด์ & คลังรหัสผ่านข้ามเครื่อง (Cloud Vault — Zero-Knowledge E2EE)**:
-  - สมัครและล็อกอินด้วย **Username + Master Password** ในหน้า **"บัญชีคลาวด์ / ซิงก์"** เพื่อซิงก์บัญชี Roblox (รวม Cookie), รหัสผ่าน, อีเมล, 2FA Backup, โน้ต, เกมโปรด (Presets) และการตั้งค่าโปรแกรมไปใช้งานบนคอมพ์เครื่องไหนก็ได้
-  - เข้ารหัสบนเครื่องด้วย **PBKDF2-HMAC-SHA256 (120,000 รอบ) + AES-256-CBC + HMAC-SHA256** ก่อนส่งขึ้นเซิร์ฟเวอร์ — เซิร์ฟเวอร์ไม่มีทางเห็นรหัสผ่านหรือ Cookie ของคุณ
-  - มาพร้อมแบ็กเอนด์ **Cloudflare Workers + D1** พร้อมหน้า **Web Vault** ในตัว (`cloud/`) ให้เปิดดู/คัดลอก/แก้ไขรหัสผ่านและบัญชีจากมือถือหรือเบราว์เซอร์ได้ทุกที่
-  - มีปุ่ม **"รหัส/โน้ต"** (หรือดับเบิลคลิกที่ชื่อบัญชีในหน้าแรก) สำหรับเก็บและคัดลอกรหัสผ่าน/อีเมล/2FA/โน้ตของแต่ละบัญชี และรองรับ **ส่งออก/นำเข้าไฟล์พกพา `.rmvault`** เข้ารหัส AES-256 แม้ไม่ได้ตั้งเซิร์ฟเวอร์คลาวด์
-- **ปุ่มอัปเดตเป็นเวอร์ชันล่าสุดในแอป**: เช็กอัปเดตจาก GitHub อัตโนมัติ (รองรับทั้ง Releases และ `main`) อัปเดตโฟลเดอร์โปรเจกต์หรือไฟล์ `.exe` และรีสตาร์ทให้ในคลิกเดียว
-- **บันทึกการตั้งค่าทั้งหมดอัตโนมัติ + เปิดพร้อม Windows**: จำทุกตัวเลือกใน `%LocalAppData%\RobloxMulti\settings.json` พร้อมตัวเลือก **"เปิดพร้อม Windows"** และ **"เริ่มแบบซ่อนในถาดระบบ"** (`--tray`)
-- **เกมโปรด / Preset เปิดคลิกเดียว**: บันทึกชื่อเกม + เซิฟปกติหรือ VIP + ชุดบัญชีไว้เปิดในคลิกเดียวทั้งจากหน้าแรกและเมนูถาดระบบ
-- **จัดเรียงหน้าต่าง Roblox & ตั้งชื่อตามบัญชี**: จัดเรียงแบบ **Grid** / **Cascade**, กู้คืน/ย่อทั้งหมด, **จัดเรียงอัตโนมัติหลังเปิดครบ** และเปลี่ยนชื่อหัวหน้าต่างเป็น `Roblox — ชื่อบัญชี (@username)`
+- **ควบคุมรายบัญชี, แสดง RAM & Uptime ต่อจอ + ตรวจจับเกมค้างอัตโนมัติ (Per-Account Control & Freeze Detector)**:
+  - **คลิกขวาที่แถวบัญชี** ในหน้าแรกเพื่อสั่ง **โฟกัสหน้าต่างนี้**, **Rejoin เฉพาะบัญชีนี้**, **ปิดเฉพาะหน้าต่างนี้** (ไม่กระทบจออื่น), **ดู/แก้ไขรหัส&โน้ต**, **ตั้งกลุ่ม (Tag)**, **เช็ก Cookie เฉพาะบัญชี** หรือ **ลบ** ได้ทันที
+  - แสดงค่า **RAM (MB) + Uptime** แบบเรียลไทม์บนแถวของบัญชีที่กำลังเปิดอยู่ (เช่น `420 MB • 12m`) พร้อมแจ้งเตือนสีเหลือง/แดงทันทีหากหน้าต่างเริ่มไม่ตอบสนอง
+  - **ตรวจจับเกมค้าง (Freeze / Not Responding Detector)** ในหน้า "จัดหน้าต่าง / ตั้งค่า": ตรวจจับหน้าต่าง Roblox ที่ไม่ตอบสนองต่อเนื่องเกินเวลาที่ตั้งไว้ (`30` / `45` [ค่าเริ่มต้น] / `60` / `90` วิ) โดยรีเซ็ตทันทีเมื่อกลับมาตอบสนองเพื่อไม่ให้ปิดผิดตอนโหลดแมพ แล้วปิดและ Rejoin เฉพาะจอนั้นอัตโนมัติ (ทำงานเฉพาะโปรเซสที่เปิดจากโปรแกรมเท่านั้น)
+- **แจ้งเตือนเข้า Discord & Telegram (Webhook Alerts — เข้ารหัส DPAPI)**:
+  - ตั้งค่าจากปุ่ม **"แจ้งเตือน Discord / Telegram"** ในหน้า "จัดหน้าต่าง / ตั้งค่า" — ส่ง Rich Embed (Discord) และข้อความ (Telegram) แบบพื้นหลังไม่ทำให้หน้าจอค้างเมื่อบัญชีหลุด, เกมค้างและรีสตาร์ท, Auto-Rejoin สำเร็จ/ล้มเหลว, Cookie หมดอายุ พร้อมตัวเลือก **สรุปสถานะรายชั่วโมง (Hourly Summary)**
+  - มีปุ่ม **"ทดสอบส่งแจ้งเตือน"**, ระบบกันสแปม (cooldown ~30 วิต่อเหตุการณ์), ตรวจสอบ HTTPS เฉพาะโฮสต์ Discord/Telegram และเก็บ Webhook URL / Bot Token เข้ารหัสด้วย **Windows DPAPI** แยกไว้ที่ `%LocalAppData%\RobloxMulti\webhooks.dat` (ไม่เก็บรวมใน `settings.json`)
+- **กลุ่มบัญชี (Tags), ค้นหา/กรอง, เลือกตามกลุ่ม & นำเข้าชุด (Account Groups & Bulk Import)**:
+  - เพิ่มแถบ **ค้นหาบัญชี** (ค้นจากชื่อ, DisplayName, กลุ่ม/Tag, อีเมล, โน้ต, UserId), **ตัวกรองตามกลุ่ม (Tag)** พร้อมจำตัวกรองล่าสุด และปุ่ม **"เลือกทั้งหมด" / "ไม่เลือก"** ที่ติ๊กเฉพาะกลุ่มที่กรองอยู่
+  - ปุ่ม **"นำเข้าชุด" (Bulk Import)** สำหรับวางหลายบัญชีพร้อมกันในครั้งเดียว รองรับ Cookie เดี่ยว (`_|WARNING:...`), `user:pass`, `user:pass:cookie` และ `user:pass:email:tag` พร้อมกำหนดกลุ่มร่วมและตรวจสอบ Cookie แบบพื้นหลัง
+
+## ฟีเจอร์เด่นจากรุ่นก่อนหน้า (v1.5 – v1.6)
+
+- **ระบบบัญชีคลาวด์ & คลังรหัสผ่านข้ามเครื่อง (Cloud Vault — Zero-Knowledge E2EE)**: สมัคร/ล็อกอินด้วย Username + Master Password เข้ารหัส **PBKDF2-HMAC-SHA256 (120,000 รอบ) + AES-256-CBC + HMAC-SHA256** บนเครื่องก่อนส่งขึ้น Cloudflare Workers + D1 พร้อมหน้า **Web Vault** และไฟล์พกพา `.rmvault`
+- **ปุ่มอัปเดตเป็นเวอร์ชันล่าสุดในแอป**: เช็กอัปเดตจาก GitHub อัตโนมัติ อัปเดตโฟลเดอร์โปรเจกต์หรือไฟล์ `.exe` และรีสตาร์ทให้ในคลิกเดียว
+- **เกมโปรด / Preset, จัดเรียงหน้าต่าง (Grid/Cascade) & เปิดพร้อม Windows**: เปิดเกมโปรดคลิกเดียว จัดเรียงหน้าต่างอัตโนมัติ ตั้งชื่อหน้าต่างตามบัญชี และจำการตั้งค่าทั้งหมดใน `settings.json`
 
 ## วิธีใช้งาน
 
@@ -48,7 +55,9 @@
 | Quick Sign-In (โค้ด 6 หลัก / QR) | สร้างโค้ด 6 หลักและ QR Code จาก Roblox ให้ยืนยันจากมือถือ/เว็บได้ทันที (รองรับปุ่มคัดลอกโค้ด) |
 | ล็อกอินผ่าน Edge | เปิดหน้าต่าง Edge แบบแยกโปรไฟล์เพื่อล็อกอิน Roblox (รองรับรหัสผ่าน, CAPTCHA, 2FA, Quick Sign-In) แล้วเก็บ `.ROBLOSECURITY` แบบเข้ารหัส DPAPI |
 | ใส่ Cookie | วาง `.ROBLOSECURITY` ด้วยตัวเอง (ช่องกรอกแบบซ่อนตัวอักษร) พร้อมตรวจสอบสิทธิ์ทันที |
-| เช็ค / ลบ / เลือกทั้งหมด / ไม่เลือก | ตรวจสถานะ Cookie, ลบบัญชี, หรือติ๊กเลือกหลายบัญชีอย่างรวดเร็ว (พร้อมแถบสถานะ `พร้อมเปิด` / `รอคิว` / `PID ...` / `Rejoin`) |
+| เช็ค / ลบ / เลือกทั้งหมด / ไม่เลือก | ตรวจสถานะ Cookie, ลบบัญชี, หรือติ๊กเลือก/ยกเลิกเฉพาะบัญชีที่ตรงกับกลุ่มและคำค้นหาปัจจุบัน |
+| ช่องค้นหา / กรองกลุ่ม (Tag) / นำเข้าชุด | ค้นหาบัญชีจากชื่อ/กลุ่ม/อีเมล/โน้ต, กรองตามกลุ่มที่ตั้งไว้ และกด **"นำเข้าชุด"** เพื่อวาง Cookie หรือ `user:pass[:cookie]` หลายบรรทัดในครั้งเดียว |
+| คลิกขวาที่แถวบัญชี & ป้ายสถานะ RAM/Uptime | แสดง `RAM MB • Uptime` + `PID ...` ต่อจอแบบเรียลไทม์ และคลิกขวาเพื่อ **โฟกัสจอนี้ / Rejoin เฉพาะบัญชีนี้ / ปิดเฉพาะจอนี้ / รหัส&โน้ต / ตั้งกลุ่ม / เช็ก Cookie / ลบ** |
 | Preset (`เปิด Preset` / `บันทึกเป็น Preset` / `แก้ไข` / `ลบ`) | เลือกและเปิดเกมโปรดในคลิกเดียว (เรียงตามที่ใช้ล่าสุด) บันทึกเซิฟปกติ/VIP + ชุดบัญชี หรือแก้ไข/ลบ Preset ได้ทันที (เรียกใช้จากเมนูถาดระบบได้ด้วย) |
 | เซิฟปกติ (Normal) | ใส่ Place ID หรือลิงก์เกม (`roblox.com/games/<id>/...`) และ Job ID (ไม่บังคับ) — จดจำแยกจากโหมด VIP |
 | เซิฟ VIP (Private Server) | ใส่ลิงก์แชร์ VIP (`roblox.com/share?code=...&type=Server`), ลิงก์ `?privateServerLinkCode=...`, หรือ Place ID + LinkCode — จดจำแยกจากโหมดปกติ |
@@ -97,6 +106,8 @@
 | จัดเรียงหน้าต่าง (Grid) / เรียงซ้อน (Cascade) / กู้คืนทั้งหมด | จัดเรียงหรือกู้คืนหน้าต่าง Roblox ทั้งหมดทันทีโดยไม่แย่งโฟกัส (เรียกใช้จากเมนูถาดระบบได้ด้วย) |
 | เปิดพร้อม Windows | เพิ่ม/ลบ รายการเริ่มต้นใน `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` พร้อมพารามิเตอร์ `--tray` |
 | เริ่มแบบซ่อนในถาดระบบ | เมื่อเปิดโปรแกรมจะซ่อนไปที่ถาดระบบทันทีโดยไม่เด้งหน้าต่างขึ้นมาบัง |
+| ตรวจจับเกมค้าง (Not Responding) (`30` / `45` / `60` / `90` วิ) | ตรวจจับหน้าต่าง Roblox ที่เปิดจากโปรแกรมหากไม่ตอบสนองต่อเนื่องเกินเวลาที่ตั้งไว้ แล้วปิดและ Rejoin ให้เฉพาะจอนั้นอัตโนมัติ (รีเซ็ตทันทีเมื่อกลับมาตอบสนอง ไม่ปิดผิดตอนโหลดแมพ) |
+| แจ้งเตือน Discord / Telegram | เปิดหน้าต่างตั้งค่า Webhook URL / Bot Token + Chat ID (เข้ารหัส DPAPI แยกใน `webhooks.dat`), เลือกประเภทการแจ้งเตือน, เปิดสรุปรายชั่วโมง และกด **"ทดสอบส่งแจ้งเตือน"** ได้ทันที |
 | อัปเดตเป็นเวอร์ชันล่าสุด | ตรวจสอบเวอร์ชันล่าสุดจาก GitHub (รองรับทั้ง GitHub Releases และ branch `main`) แล้วดาวน์โหลดและอัปเดตตัวเองอัตโนมัติในคลิกเดียว (กดได้ทั้งจากปุ่มในแถบซ้าย, หน้าตั้งค่า และเมนูถาดระบบ) |
 
 #### หน้า 6: บัญชีคลาวด์ / ซิงก์ (Cloud Vault — Zero-Knowledge E2EE)
@@ -110,9 +121,9 @@
 | + เพิ่มบัญชี / รหัสผ่าน (และปุ่ม `รหัส/โน้ต` ในหน้า 1) | เก็บรหัสผ่าน, อีเมล, 2FA Backup Code, แท็ก และโน้ตส่วนตัวของแต่ละบัญชี (ดู/ซ่อน/คัดลอกได้คลิกเดียว — ดับเบิลคลิกแถวบัญชีในหน้า 1 ได้ด้วย) |
 | ส่งออก / นำเข้าไฟล์ `.rmvault` | สำรองหรือย้ายข้อมูลทั้งหมดเป็นไฟล์เดียวที่เข้ารหัส AES-256 พกพาไปเปิดเครื่องอื่นหรือบนหน้า Web Vault ได้ทันทีโดยไม่ต้องพึ่งเซิร์ฟเวอร์ |
 
-หน้าต่างจะแสดงจำนวน Roblox ที่เปิดอยู่ (อัปเดตทุก ~2 วินาที) พร้อมสถานะตัวเปิดเกม, Anti-AFK, ปริมาณ RAM จริง/Commit และสถานะประหยัดทรัพยากร (อัปเดตทุก ~1 วินาที)
+หน้าต่างจะแสดงจำนวน Roblox ที่เปิดอยู่ (อัปเดตทุก ~2 วินาที) พร้อมสถานะตัวเปิดเกม, RAM & Uptime รายบัญชี, Anti-AFK, ปริมาณ RAM จริง/Commit และสถานะประหยัดทรัพยากร (อัปเดตทุก ~1 วินาที)
 
-## บัญชีคลาวด์ (Cloud Vault), เกมโปรด, จัดเรียงหน้าต่าง & การเก็บตั้งค่า (v1.6.0)
+## บัญชีคลาวด์ (Cloud Vault), แจ้งเตือน Webhook, เกมโปรด & การเก็บตั้งค่า (v1.7.0)
 
 - **ระบบบัญชีคลาวด์ Zero-Knowledge E2EE (`cloud/`)**:
   - ข้อมูลทั้งหมดถูกเข้ารหัสบนเครื่องด้วย `PBKDF2-HMAC-SHA256` (120,000 รอบ) + `AES-256-CBC` + `HMAC-SHA256` ก่อนส่งขึ้นเซิร์ฟเวอร์ Cloudflare Workers + D1 — เซิร์ฟเวอร์ไม่มีทางเห็นรหัสผ่านหรือ Cookie
@@ -120,10 +131,11 @@
 - **อัปเดตเป็นเวอร์ชันล่าสุดในคลิกเดียว**:
   - ตรวจสอบเวอร์ชันใหม่อัตโนมัติแบบเงียบเมื่อเปิดโปรแกรม (หากมีเวอร์ชันใหม่ ปุ่ม **"อัปเดต vX.Y.Z!"** ในแถบซ้ายจะเปลี่ยนเป็นสีเด่น)
   - หากเปิดโปรแกรมจากโฟลเดอร์โปรเจกต์ (เช่น `D:\Roblox-Muti-eiei-main\dist\RobloxMulti.exe`) ระบบจะอัปเดตไฟล์ให้ครบทั้ง `src\`, `build.bat`, `README.md` และ `dist\RobloxMulti.exe` พร้อมคอมไพล์ใหม่ด้วย `csc.exe` บนเครื่องให้โดยอัตโนมัติ (หากวางเป็นไฟล์ `.exe` เดี่ยว ๆ ก็อัปเดตเฉพาะ `.exe` ให้เช่นกัน)
-  - ไม่กระทบข้อมูลบัญชี (`accounts.dat`), เซสชันคลาวด์ (`cloud_session.dat`), การตั้งค่า (`settings.json`) หรือ Preset (`presets.json`) ที่เก็บไว้ใน `%LocalAppData%\RobloxMulti`
-- **ไฟล์ข้อมูลทั้งหมด (ไม่เก็บ Cookie หรือรหัสผ่านใน JSON ข้อความธรรมดา)**:
+  - ไม่กระทบข้อมูลบัญชี (`accounts.dat`), เซสชันคลาวด์ (`cloud_session.dat`), การตั้งค่า Webhook (`webhooks.dat`), การตั้งค่า (`settings.json`) หรือ Preset (`presets.json`) ที่เก็บไว้ใน `%LocalAppData%\RobloxMulti`
+- **ไฟล์ข้อมูลทั้งหมด (ไม่เก็บ Cookie, รหัสผ่าน หรือ Webhook Secret ใน JSON ข้อความธรรมดา)**:
   - `%LocalAppData%\RobloxMulti\accounts.dat`: บัญชี Roblox, `.ROBLOSECURITY`, รหัสผ่าน, อีเมล, 2FA และโน้ต เข้ารหัสด้วย Windows DPAPI เท่านั้น
   - `%LocalAppData%\RobloxMulti\cloud_session.dat`: เซสชันคลาวด์และกุญแจ Vault (เมื่อติ๊กจำเซสชัน) เข้ารหัสด้วย Windows DPAPI และลบทิ้งทันทีเมื่อกดออกจากระบบ
+  - `%LocalAppData%\RobloxMulti\webhooks.dat`: Discord Webhook URL, Telegram Bot Token, Chat ID และตัวเลือกการแจ้งเตือน เข้ารหัสด้วย Windows DPAPI แยกต่างหาก (ไม่เก็บรวมใน `settings.json`)
   - `%LocalAppData%\RobloxMulti\settings.json`: การตั้งค่าทุกหน้า (บันทึกแบบหน่วงเวลา ~800ms + เขียนแบบ atomic; หากไฟล์เสียหายจะสำรอง `.corrupt` และใช้ค่าเริ่มต้นให้อัตโนมัติ)
   - `%LocalAppData%\RobloxMulti\presets.json`: รายการเกมโปรด เก็บเฉพาะชื่อ, โหมดเซิฟ, ลิงก์/Place ID, JobId/LinkCode และ `AccountIds` (ไม่มี Cookie)
 - **จัดเรียงหน้าต่างอย่างแม่นยำ (DPI-Safe & No Focus Stealing)**: ใช้ `DwmGetWindowAttribute(DWMWA_EXTENDED_FRAME_BOUNDS)` ชดเชยขอบเงาโปร่งใสของ Windows 10/11 เพื่อให้ตารางชิดขอบสวยงาม และใช้ `SW_SHOWNOACTIVATE` + `SWP_NOACTIVATE | SWP_NOZORDER` เพื่อไม่แย่งโฟกัสขณะคุณใช้งานโปรแกรมอื่น
@@ -182,4 +194,4 @@ Roblox ป้องกันการเปิดซ้ำด้วย named ker
 build.bat
 ```
 
-ผลลัพธ์: `dist\RobloxMulti.exe` (ซอร์สโค้ดอยู่ที่ `src\RobloxMulti.cs`, `src\ModernUi.cs`, `src\AntiAfk.cs`, `src\ResourceSaver.cs`, `src\RobloxAccounts.cs`, `src\RobloxLauncher.cs`, `src\AppSettings.cs`, `src\GamePresets.cs`, `src\WindowArranger.cs`, `src\AppUpdater.cs` และ `src\CloudVault.cs`; โค้ดเซิร์ฟเวอร์ Cloudflare Workers + Web Vault อยู่ที่ `cloud\`)
+ผลลัพธ์: `dist\RobloxMulti.exe` (ซอร์สโค้ดอยู่ที่ `src\RobloxMulti.cs`, `src\ModernUi.cs`, `src\AntiAfk.cs`, `src\ResourceSaver.cs`, `src\RobloxAccounts.cs`, `src\RobloxLauncher.cs`, `src\AppSettings.cs`, `src\GamePresets.cs`, `src\WindowArranger.cs`, `src\AppUpdater.cs`, `src\CloudVault.cs`, `src\InstanceMonitor.cs`, `src\WebhookNotifier.cs` และ `src\AccountManagerUi.cs`; โค้ดเซิร์ฟเวอร์ Cloudflare Workers + Web Vault อยู่ที่ `cloud\`)

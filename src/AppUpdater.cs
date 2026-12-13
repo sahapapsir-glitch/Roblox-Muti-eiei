@@ -85,7 +85,7 @@ namespace RobloxMulti
                 if (v != null) return NormalizeVersion(v);
             }
             catch { }
-            return new Version(1, 6, 0, 0);
+            return new Version(1, 7, 0, 0);
         }
 
         public static Version NormalizeVersion(Version v)
